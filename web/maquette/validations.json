@@ -1,0 +1,99 @@
+[
+  {
+    "id": "rappel-colis-1130",
+    "type": "rappel",
+    "titre": "Colis attendu en point relais",
+    "detail": "Livraison prévue lundi, sans heure fixe.",
+    "date": "2026-11-30",
+    "heure": null,
+    "question": "Garder ce rappel ?",
+    "statut": "en_attente",
+    "repondu_le": null,
+    "lien_agenda": "https://calendar.google.com/calendar/render?action=TEMPLATE&text=Colis+attendu+en+point+relais&dates=20261130%2F20261201&ctz=Europe%2FParis",
+    "non_notifie": true,
+    "source": {
+      "type": "gmail",
+      "ref": "msg-exemple-001",
+      "expediteur": "Transporteur (exemple)"
+    },
+    "bilan_date": "2026-11-27",
+    "cree_le": "2026-11-27T06:34:00+01:00"
+  },
+  {
+    "id": "rappel-rdv-1202",
+    "type": "question",
+    "titre": "Rendez-vous à confirmer",
+    "detail": "Le mail propose cette date sans la confirmer. Mercredi : cours de 9 h à 18 h.",
+    "date": "2026-12-02",
+    "heure": "18:30",
+    "question": "L’ajouter à l’agenda ?",
+    "statut": "en_attente",
+    "repondu_le": null,
+    "lien_agenda": "https://calendar.google.com/calendar/render?action=TEMPLATE&text=Rendez-vous+%C3%A0+confirmer&dates=20261202T183000%2F20261202T193000&ctz=Europe%2FParis",
+    "non_notifie": true,
+    "source": {
+      "type": "gmail",
+      "ref": "msg-exemple-003",
+      "expediteur": "Cabinet (exemple)"
+    },
+    "bilan_date": "2026-11-27",
+    "cree_le": "2026-11-27T06:34:00+01:00"
+  },
+  {
+    "id": "rappel-facture-1203",
+    "type": "date",
+    "titre": "Échéance de facture (exemple)",
+    "detail": null,
+    "date": "2026-12-03",
+    "heure": null,
+    "question": "Garder ce rappel ?",
+    "statut": "en_attente",
+    "repondu_le": null,
+    "lien_agenda": "https://calendar.google.com/calendar/render?action=TEMPLATE&text=%C3%89ch%C3%A9ance+de+facture+%28exemple%29&dates=20261203%2F20261204&ctz=Europe%2FParis",
+    "non_notifie": false,
+    "source": {
+      "type": "gmail",
+      "ref": "msg-exemple-004"
+    },
+    "bilan_date": "2026-11-26",
+    "cree_le": "2026-11-26T06:31:00+01:00"
+  },
+  {
+    "id": "date-concert-1205",
+    "type": "date",
+    "titre": "Concert (exemple)",
+    "detail": "Billet reçu par mail.",
+    "date": "2026-12-05",
+    "heure": "20:00",
+    "question": "L’ajouter à l’agenda ?",
+    "statut": "oui",
+    "repondu_le": "2026-11-26T07:40:00+01:00",
+    "lien_agenda": "https://calendar.google.com/calendar/render?action=TEMPLATE&text=Concert+%28exemple%29&dates=20261205T200000%2F20261205T230000&ctz=Europe%2FParis&location=Lille",
+    "non_notifie": false,
+    "source": {
+      "type": "gmail",
+      "ref": "msg-exemple-002",
+      "expediteur": "Billetterie (exemple)"
+    },
+    "bilan_date": "2026-11-26",
+    "cree_le": "2026-11-26T06:31:00+01:00"
+  },
+  {
+    "id": "question-reunion-1124",
+    "type": "question",
+    "titre": "Réunion d’information (exemple)",
+    "detail": null,
+    "date": "2026-11-24",
+    "heure": "17:00",
+    "question": "Y aller ?",
+    "statut": "non",
+    "repondu_le": "2026-11-23T08:05:00+01:00",
+    "lien_agenda": "https://calendar.google.com/calendar/render?action=TEMPLATE&text=R%C3%A9union+d%E2%80%99information+%28exemple%29&dates=20261124T170000%2F20261124T180000&ctz=Europe%2FParis",
+    "non_notifie": false,
+    "source": {
+      "type": "agents"
+    },
+    "bilan_date": "2026-11-23",
+    "cree_le": "2026-11-23T06:30:00+01:00"
+  }
+]

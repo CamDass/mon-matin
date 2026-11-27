@@ -1,0 +1,53 @@
+[
+  {
+    "id": "ide_41c7a2e0",
+    "texte": "Widget météo pour l’écran d’accueil du téléphone",
+    "tags": [
+      "appli"
+    ],
+    "cree_le": "2026-11-27T08:12:00+01:00",
+    "archivee": false,
+    "convertie_en": null
+  },
+  {
+    "id": "ide_8d02f51b",
+    "texte": "Petit script qui range le dossier Téléchargements",
+    "tags": [
+      "code"
+    ],
+    "cree_le": "2026-11-25T22:40:00+01:00",
+    "archivee": false,
+    "convertie_en": null
+  },
+  {
+    "id": "ide_c3e9b704",
+    "texte": "Tester une recette de soupe au potiron",
+    "tags": [
+      "cuisine"
+    ],
+    "cree_le": "2026-11-22T12:05:00+01:00",
+    "archivee": false,
+    "convertie_en": null
+  },
+  {
+    "id": "ide_1f6d38aa",
+    "texte": "Idée cadeau : un carnet de croquis",
+    "tags": [],
+    "cree_le": "2026-11-15T19:30:00+01:00",
+    "archivee": false,
+    "convertie_en": null
+  },
+  {
+    "id": "ide_b75e0c93",
+    "texte": "Faire le site d’un proche",
+    "tags": [
+      "code"
+    ],
+    "cree_le": "2026-11-12T20:00:00+01:00",
+    "archivee": true,
+    "convertie_en": {
+      "type": "projet",
+      "id": "prj_2b8e4d10"
+    }
+  }
+]

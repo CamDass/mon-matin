@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "inbox.schema.json",
+  "title": "Retours de l'appli vers les agents (chiffrés avec la clé publique des agents)",
+  "type": "object",
+  "required": ["version", "envoye_le", "entrees"],
+  "properties": {
+    "version": { "const": 1 },
+    "envoye_le": { "$ref": "commun.schema.json#/$defs/horodatage" },
+    "entrees": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "cree_le", "type"],
+        "properties": {
+          "id": { "$ref": "commun.schema.json#/$defs/id" },
+          "cree_le": { "$ref": "commun.schema.json#/$defs/horodatage" },
+          "type": { "enum": ["reponse", "nouvelle_tache", "nouveau_projet", "tache_faite", "maj_projet", "jalon_fait"] },
+          "cible": { "$ref": "commun.schema.json#/$defs/id", "description": "id de la question, du rappel, de la tâche ou du projet visé." },
+          "reponse": { "enum": ["oui", "non"] },
+          "tache": { "$ref": "commun.schema.json#/$defs/tache" },
+          "projet": { "$ref": "commun.schema.json#/$defs/projet" },
+          "avancement": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "prochaine_action": { "type": "string" },
+          "jalon_id": { "$ref": "commun.schema.json#/$defs/id" }
+        }
+      }
+    }
+  }
+}

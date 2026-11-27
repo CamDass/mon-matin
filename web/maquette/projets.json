@@ -1,0 +1,62 @@
+[
+  {
+    "id": "prj_7f3a91c2",
+    "titre": "Portfolio (exemple)",
+    "description": "Site personnel : projets, à propos, contact. Hébergement statique.",
+    "priorite": "critique",
+    "statut": "en_cours",
+    "echeance": "2026-12-06",
+    "prochaine_action": "Rédiger la page « À propos »",
+    "avancement_manuel": null,
+    "avancement": 40,
+    "nb_taches": 5,
+    "nb_faites": 2,
+    "cree_le": "2026-10-28T20:00:00+01:00",
+    "maj_le": "2026-11-22T17:45:00+01:00"
+  },
+  {
+    "id": "prj_c41d0e77",
+    "titre": "Réviser les partiels (exemple)",
+    "description": "Fiches par matière, une séance de 45 minutes par jour.",
+    "priorite": "important",
+    "statut": "en_cours",
+    "echeance": "2026-12-14",
+    "prochaine_action": "Fiche du chapitre 4",
+    "avancement_manuel": 30,
+    "avancement": 30,
+    "nb_taches": 0,
+    "nb_faites": 0,
+    "cree_le": "2026-11-10T19:00:00+01:00",
+    "maj_le": "2026-11-25T21:30:00+01:00"
+  },
+  {
+    "id": "prj_2b8e4d10",
+    "titre": "Site pour un proche (exemple)",
+    "description": null,
+    "priorite": "important",
+    "statut": "a_demarrer",
+    "echeance": null,
+    "prochaine_action": "Lister le besoin en 15 minutes",
+    "avancement_manuel": null,
+    "avancement": 0,
+    "nb_taches": 0,
+    "nb_faites": 0,
+    "cree_le": "2026-11-18T12:00:00+01:00",
+    "maj_le": "2026-11-18T12:00:00+01:00"
+  },
+  {
+    "id": "prj_9e05aa31",
+    "titre": "Ranger le bureau (exemple)",
+    "description": null,
+    "priorite": "rappel",
+    "statut": "termine",
+    "echeance": null,
+    "prochaine_action": null,
+    "avancement_manuel": 100,
+    "avancement": 100,
+    "nb_taches": 0,
+    "nb_faites": 0,
+    "cree_le": "2026-11-01T10:00:00+01:00",
+    "maj_le": "2026-11-15T16:00:00+01:00"
+  }
+]

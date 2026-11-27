@@ -1,0 +1,422 @@
+{
+  "a_jour_jusqu_au": "2026-11-28",
+  "jours": [
+    {
+      "date": "2026-11-23",
+      "libelle": "lundi 23 novembre",
+      "vacances": false,
+      "cours": [
+        {
+          "debut": "14:00",
+          "fin": "18:00",
+          "libelle": "Cours"
+        }
+      ],
+      "travail_statut": "connu",
+      "travail": [
+        {
+          "debut": "09:00",
+          "fin": "12:30",
+          "libelle": "Travail"
+        }
+      ],
+      "evenements": [],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "08:30"
+        },
+        {
+          "debut": "13:00",
+          "fin": "13:30"
+        },
+        {
+          "debut": "18:30",
+          "fin": "22:00"
+        }
+      ],
+      "charge": "chargee"
+    },
+    {
+      "date": "2026-11-24",
+      "libelle": "mardi 24 novembre",
+      "vacances": false,
+      "cours": [
+        {
+          "debut": "14:00",
+          "fin": "18:00",
+          "libelle": "Cours"
+        }
+      ],
+      "travail_statut": "repos",
+      "travail": [],
+      "evenements": [],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "13:30"
+        },
+        {
+          "debut": "18:30",
+          "fin": "22:00"
+        }
+      ],
+      "charge": "chargee"
+    },
+    {
+      "date": "2026-11-25",
+      "libelle": "mercredi 25 novembre",
+      "vacances": false,
+      "cours": [
+        {
+          "debut": "09:00",
+          "fin": "18:00",
+          "libelle": "Cours"
+        }
+      ],
+      "travail_statut": "connu",
+      "travail": [
+        {
+          "debut": "19:00",
+          "fin": "22:00",
+          "libelle": "Travail"
+        }
+      ],
+      "evenements": [],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "08:30"
+        }
+      ],
+      "charge": "tres_pleine"
+    },
+    {
+      "date": "2026-11-26",
+      "libelle": "jeudi 26 novembre",
+      "vacances": false,
+      "cours": [
+        {
+          "debut": "14:00",
+          "fin": "18:00",
+          "libelle": "Cours"
+        }
+      ],
+      "travail_statut": "connu",
+      "travail": [
+        {
+          "debut": "09:30",
+          "fin": "12:30",
+          "libelle": "Travail"
+        }
+      ],
+      "evenements": [],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "09:00"
+        },
+        {
+          "debut": "13:00",
+          "fin": "13:30"
+        },
+        {
+          "debut": "18:30",
+          "fin": "22:00"
+        }
+      ],
+      "charge": "chargee"
+    },
+    {
+      "date": "2026-11-27",
+      "libelle": "vendredi 27 novembre",
+      "vacances": false,
+      "cours": [
+        {
+          "debut": "14:00",
+          "fin": "18:00",
+          "libelle": "Cours"
+        }
+      ],
+      "travail_statut": "connu",
+      "travail": [
+        {
+          "debut": "09:30",
+          "fin": "12:30",
+          "libelle": "Travail"
+        }
+      ],
+      "evenements": [
+        {
+          "id": "evt_1a2b3c01",
+          "titre": "Repas avec des amis (exemple)",
+          "date": "2026-11-27",
+          "debut": "19:30",
+          "fin": "21:00",
+          "toute_journee": false,
+          "lieu": "Centre-ville",
+          "source": "manuel"
+        }
+      ],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "09:00"
+        },
+        {
+          "debut": "13:00",
+          "fin": "13:30",
+          "libelle": "repas compris"
+        },
+        {
+          "debut": "18:30",
+          "fin": "19:30"
+        },
+        {
+          "debut": "21:00",
+          "fin": "22:00"
+        }
+      ],
+      "charge": "chargee"
+    },
+    {
+      "date": "2026-11-28",
+      "libelle": "samedi 28 novembre",
+      "vacances": false,
+      "cours": [],
+      "travail_statut": "connu",
+      "travail": [
+        {
+          "debut": "10:00",
+          "fin": "16:00",
+          "libelle": "Travail"
+        }
+      ],
+      "evenements": [],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "09:30"
+        },
+        {
+          "debut": "16:30",
+          "fin": "22:00"
+        }
+      ],
+      "charge": "chargee"
+    },
+    {
+      "date": "2026-11-29",
+      "libelle": "dimanche 29 novembre",
+      "vacances": false,
+      "cours": [],
+      "travail_statut": "inconnu",
+      "travail": [],
+      "evenements": [],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "22:00"
+        }
+      ],
+      "charge": "inconnue"
+    },
+    {
+      "date": "2026-11-30",
+      "libelle": "lundi 30 novembre",
+      "vacances": false,
+      "cours": [
+        {
+          "debut": "14:00",
+          "fin": "18:00",
+          "libelle": "Cours"
+        }
+      ],
+      "travail_statut": "inconnu",
+      "travail": [],
+      "evenements": [],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "13:30"
+        },
+        {
+          "debut": "18:30",
+          "fin": "22:00"
+        }
+      ],
+      "charge": "inconnue"
+    },
+    {
+      "date": "2026-12-01",
+      "libelle": "mardi 1er décembre",
+      "vacances": false,
+      "cours": [
+        {
+          "debut": "14:00",
+          "fin": "18:00",
+          "libelle": "Cours"
+        }
+      ],
+      "travail_statut": "inconnu",
+      "travail": [],
+      "evenements": [
+        {
+          "id": "evt_1a2b3c02",
+          "titre": "Rendez-vous médical (exemple)",
+          "date": "2026-12-01",
+          "debut": "10:00",
+          "fin": "11:00",
+          "toute_journee": false,
+          "source": "ics"
+        }
+      ],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "10:00"
+        },
+        {
+          "debut": "11:00",
+          "fin": "13:30"
+        },
+        {
+          "debut": "18:30",
+          "fin": "22:00"
+        }
+      ],
+      "charge": "inconnue"
+    },
+    {
+      "date": "2026-12-02",
+      "libelle": "mercredi 2 décembre",
+      "vacances": false,
+      "cours": [
+        {
+          "debut": "09:00",
+          "fin": "18:00",
+          "libelle": "Cours"
+        }
+      ],
+      "travail_statut": "inconnu",
+      "travail": [],
+      "evenements": [],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "08:30"
+        },
+        {
+          "debut": "18:30",
+          "fin": "22:00"
+        }
+      ],
+      "charge": "inconnue"
+    },
+    {
+      "date": "2026-12-03",
+      "libelle": "jeudi 3 décembre",
+      "vacances": false,
+      "cours": [
+        {
+          "debut": "14:00",
+          "fin": "18:00",
+          "libelle": "Cours"
+        }
+      ],
+      "travail_statut": "inconnu",
+      "travail": [],
+      "evenements": [
+        {
+          "id": "evt_1a2b3c03",
+          "titre": "Anniversaire d’un proche (exemple)",
+          "date": "2026-12-03",
+          "debut": null,
+          "fin": null,
+          "toute_journee": true,
+          "source": "ics"
+        }
+      ],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "13:30"
+        },
+        {
+          "debut": "18:30",
+          "fin": "22:00"
+        }
+      ],
+      "charge": "inconnue"
+    },
+    {
+      "date": "2026-12-04",
+      "libelle": "vendredi 4 décembre",
+      "vacances": false,
+      "cours": [
+        {
+          "debut": "14:00",
+          "fin": "18:00",
+          "libelle": "Cours"
+        }
+      ],
+      "travail_statut": "inconnu",
+      "travail": [],
+      "evenements": [],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "13:30"
+        },
+        {
+          "debut": "18:30",
+          "fin": "22:00"
+        }
+      ],
+      "charge": "inconnue"
+    },
+    {
+      "date": "2026-12-05",
+      "libelle": "samedi 5 décembre",
+      "vacances": false,
+      "cours": [],
+      "travail_statut": "inconnu",
+      "travail": [],
+      "evenements": [
+        {
+          "id": "evt_1a2b3c04",
+          "titre": "Concert (exemple)",
+          "date": "2026-12-05",
+          "debut": "20:00",
+          "fin": "23:00",
+          "toute_journee": false,
+          "lieu": "Lille",
+          "source": "mail"
+        }
+      ],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "20:00"
+        }
+      ],
+      "charge": "inconnue"
+    },
+    {
+      "date": "2026-12-06",
+      "libelle": "dimanche 6 décembre",
+      "vacances": false,
+      "cours": [],
+      "travail_statut": "inconnu",
+      "travail": [],
+      "evenements": [],
+      "creneaux_libres": [
+        {
+          "debut": "07:00",
+          "fin": "22:00"
+        }
+      ],
+      "charge": "inconnue"
+    }
+  ]
+}

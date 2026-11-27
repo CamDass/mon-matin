@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mot-du-jour.schema.json",
+  "title": "Sortie de l'agent 5 : mot du jour, citation, philosophie",
+  "type": "object",
+  "required": ["agent", "date", "mot", "citation", "philosophie"],
+  "properties": {
+    "agent": { "const": "mot-du-jour" },
+    "date": { "$ref": "commun.schema.json#/$defs/date" },
+    "mot": {
+      "type": "object",
+      "required": ["mot", "definition", "exemple"],
+      "properties": {
+        "mot": { "type": "string" },
+        "nature": { "type": "string" },
+        "definition": { "type": "string" },
+        "exemple": { "type": "string" },
+        "source": { "$ref": "commun.schema.json#/$defs/source" }
+      }
+    },
+    "citation": {
+      "type": "object",
+      "required": ["texte", "auteur", "fidelite"],
+      "properties": {
+        "texte": { "type": "string" },
+        "auteur": { "type": "string" },
+        "fidelite": { "enum": ["exacte", "attribuee", "paraphrase"] }
+      }
+    },
+    "philosophie": { "type": "string", "description": "Deux ou trois phrases sobres, tournées vers l'action du jour." }
+  }
+}

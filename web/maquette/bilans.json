@@ -1,0 +1,37 @@
+[
+  {
+    "date": "2026-11-27",
+    "genere_le": "2026-11-27T06:34:00+01:00",
+    "lu_le": null,
+    "accroche": "4 à 9 °C, averses le matin. 3 éléments à valider.",
+    "mot_du_jour": "alacrité"
+  },
+  {
+    "date": "2026-11-26",
+    "genere_le": "2026-11-26T06:31:00+01:00",
+    "lu_le": "2026-11-26T07:12:00+01:00",
+    "accroche": "3 à 8 °C, sec. Rien à valider.",
+    "mot_du_jour": "sérendipité"
+  },
+  {
+    "date": "2026-11-25",
+    "genere_le": "2026-11-25T06:30:00+01:00",
+    "lu_le": "2026-11-25T07:02:00+01:00",
+    "accroche": "Journée très pleine : cours puis travail jusqu’à 22 h.",
+    "mot_du_jour": "atermoiement"
+  },
+  {
+    "date": "2026-11-24",
+    "genere_le": "2026-11-24T06:33:00+01:00",
+    "lu_le": null,
+    "accroche": "Repos au travail, cours l’après-midi.",
+    "mot_du_jour": "résilience"
+  },
+  {
+    "date": "2026-11-23",
+    "genere_le": "2026-11-23T06:30:00+01:00",
+    "lu_le": "2026-11-23T08:01:00+01:00",
+    "accroche": "Début de semaine : 2 éléments à valider.",
+    "mot_du_jour": "procrastination"
+  }
+]

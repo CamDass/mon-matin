@@ -1,0 +1,7 @@
+[Unit]
+Description=Sauvegarde quotidienne de la base Mon matin (14 dernières gardées)
+
+[Service]
+Type=oneshot
+User=@UTILISATEUR@
+ExecStart=/bin/sh -c 'sqlite3 @DONNEES@/mon-matin.db ".backup @DONNEES@/sauvegardes/mon-matin-$(date +%%Y%%m%%d).db" && ls -1t @DONNEES@/sauvegardes/mon-matin-*.db | tail -n +15 | xargs -r rm -f'

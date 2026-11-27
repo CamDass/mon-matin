@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mails.schema.json",
+  "title": "Sortie de l'agent 2 : mails",
+  "type": "object",
+  "required": [
+    "agent",
+    "date",
+    "periode",
+    "urgent",
+    "a_repondre",
+    "information",
+    "dates_detectees",
+    "acces_ok"
+  ],
+  "properties": {
+    "agent": {
+      "const": "mails"
+    },
+    "date": {
+      "$ref": "commun.schema.json#/$defs/date"
+    },
+    "acces_ok": {
+      "type": "boolean",
+      "description": "false si Gmail était inaccessible."
+    },
+    "periode": {
+      "type": "string",
+      "description": "Fenêtre lue, ex. « depuis le dernier bilan (16/11 06:30) »."
+    },
+    "urgent": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/mail"
+      }
+    },
+    "a_repondre": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/mail"
+      }
+    },
+    "information": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/mail"
+      }
+    },
+    "dates_detectees": {
+      "type": "array",
+      "items": {
+        "$ref": "commun.schema.json#/$defs/dateDetectee"
+      }
+    }
+  },
+  "$defs": {
+    "mail": {
+      "type": "object",
+      "required": [
+        "message_id",
+        "de",
+        "sujet",
+        "resume",
+        "reponse_attendue"
+      ],
+      "properties": {
+        "message_id": {
+          "type": "string"
+        },
+        "fil_id": {
+          "type": "string"
+        },
+        "de": {
+          "type": "string"
+        },
+        "sujet": {
+          "type": "string"
+        },
+        "recu_le": {
+          "$ref": "commun.schema.json#/$defs/horodatage"
+        },
+        "resume": {
+          "type": "string",
+          "description": "Une ou deux phrases, paraphrase, jamais de copie du corps."
+        },
+        "reponse_attendue": {
+          "type": "boolean"
+        },
+        "echeance_reponse": {
+          "$ref": "commun.schema.json#/$defs/date"
+        },
+        "lien": {
+          "type": "string",
+          "pattern": "^https://"
+        }
+      }
+    }
+  }
+}

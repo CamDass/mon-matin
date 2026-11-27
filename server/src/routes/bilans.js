@@ -1,0 +1,36 @@
+// /api/bilans
+import { estDate } from '../dates.js';
+import { ErreurHttp, reponse } from '../router.js';
+import { bilanSortie, dernierBilan, ingererBilan, lireBilan, listerBilans, marquerLu } from '../bilans.js';
+
+function dateParam(v) {
+  if (!estDate(v)) throw new ErreurHttp(400, 'date invalide (AAAA-MM-JJ attendu)');
+  return v;
+}
+
+export function enregistrer(r) {
+  r.get('/api/bilans', ({ db }) => listerBilans(db));
+
+  r.get('/api/bilans/dernier', ({ db, config }) => {
+    const l = dernierBilan(db);
+    if (!l) throw new ErreurHttp(404, 'aucun bilan disponible');
+    return bilanSortie(l, config.dossierDonnees);
+  });
+
+  r.get('/api/bilans/:date', ({ db, config, params }) => {
+    const l = lireBilan(db, dateParam(params.date));
+    if (!l) throw new ErreurHttp(404, `aucun bilan pour le ${params.date}`);
+    return bilanSortie(l, config.dossierDonnees);
+  });
+
+  r.post('/api/bilans/:date/lu', ({ db, params }) => {
+    const luLe = marquerLu(db, dateParam(params.date));
+    if (!luLe) throw new ErreurHttp(404, `aucun bilan pour le ${params.date}`);
+    return { lu_le: luLe };
+  });
+
+  r.post('/api/bilans', ({ db, config, corps }) => {
+    const res = ingererBilan(db, config.dossierDonnees, corps);
+    return reponse(200, { ok: true, date: res.date, validations_creees: res.validations_creees });
+  }, { agents: true });
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "objectifs.schema.json",
+  "title": "Sortie de l'agent 3 : objectifs et projets",
+  "type": "object",
+  "required": ["agent", "date", "acces_ok", "taches", "projets", "changements"],
+  "properties": {
+    "agent": { "const": "objectifs" },
+    "date": { "$ref": "commun.schema.json#/$defs/date" },
+    "acces_ok": { "type": "boolean" },
+    "taches": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/tache" }, "description": "Uniquement les tâches NON faites." },
+    "projets": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/projet" }, "description": "Projets non terminés." },
+    "changements": {
+      "type": "array",
+      "description": "Ce qui a changé depuis la veille (coché, ajouté, retiré), et entrées de l'appli appliquées.",
+      "items": { "type": "string" }
+    },
+    "inbox_appliquee": { "type": "array", "items": { "type": "string" }, "description": "id des entrées de l'appli prises en compte." }
+  }
+}

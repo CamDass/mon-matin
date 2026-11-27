@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "planning.schema.json",
+  "title": "Sortie de l'agent 4 : planning",
+  "type": "object",
+  "required": ["agent", "date", "a_jour_jusqu_au", "capture", "jours", "recommandations", "decisions_dates", "too_good_to_go"],
+  "properties": {
+    "agent": { "const": "planning" },
+    "date": { "$ref": "commun.schema.json#/$defs/date" },
+    "a_jour_jusqu_au": { "$ref": "commun.schema.json#/$defs/date" },
+    "capture": {
+      "type": "object",
+      "required": ["demandee"],
+      "properties": {
+        "demandee": { "type": "boolean" },
+        "message": { "type": "string", "description": "Ex. « Ton planning de travail s'arrête demain, jeudi 19 novembre. »" }
+      }
+    },
+    "jours": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "[aujourd'hui, demain]",
+      "items": { "$ref": "commun.schema.json#/$defs/jourPlanning" }
+    },
+    "recommandations": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/recommandation" } },
+    "decisions_dates": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/decisionDate" } },
+    "too_good_to_go": {
+      "type": "object",
+      "required": ["applicable"],
+      "properties": {
+        "applicable": { "type": "boolean", "description": "true seulement si un service de travail commence avant midi aujourd'hui." },
+        "lien": { "type": "string", "pattern": "^https://", "description": "Lien du panier (config locale TGTG_LIEN)." }
+      }
+    },
+    "vacances_supprimees": { "type": "array", "items": { "type": "string" } }
+  }
+}

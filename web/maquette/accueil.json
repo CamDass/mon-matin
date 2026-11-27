@@ -1,0 +1,253 @@
+{
+  "maintenant": "2026-11-27T10:05:00+01:00",
+  "salutation": "Bonjour",
+  "date_libelle": "vendredi 27 novembre",
+  "statut_actuel": {
+    "type": "travail",
+    "libelle": "Au travail",
+    "depuis": "09:30",
+    "jusqu_a": "12:30",
+    "suite": "Libre de 13 h à 13 h 30, puis cours à 14 h"
+  },
+  "bilan": {
+    "date": "2026-11-27",
+    "disponible": true,
+    "lu": false,
+    "lu_le": null,
+    "accroche": "4 à 9 °C, averses le matin. 3 éléments à valider.",
+    "mots": 130
+  },
+  "meteo": {
+    "min_c": 4,
+    "max_c": 9,
+    "conditions": "Couvert",
+    "conseil": "Parapluie"
+  },
+  "prochains": [
+    {
+      "type": "cours",
+      "titre": "Cours",
+      "date": "2026-11-27",
+      "debut": "14:00",
+      "fin": "18:00",
+      "lieu": null,
+      "dans": "dans 3 h 55"
+    },
+    {
+      "type": "evenement",
+      "titre": "Repas avec des amis (exemple)",
+      "date": "2026-11-27",
+      "debut": "19:30",
+      "fin": "21:00",
+      "lieu": "Centre-ville",
+      "dans": "dans 9 h 25"
+    },
+    {
+      "type": "travail",
+      "titre": "Travail",
+      "date": "2026-11-28",
+      "debut": "10:00",
+      "fin": "16:00",
+      "lieu": null,
+      "dans": "demain"
+    },
+    {
+      "type": "cours",
+      "titre": "Cours",
+      "date": "2026-11-30",
+      "debut": "14:00",
+      "fin": "18:00",
+      "lieu": null,
+      "dans": "dans 3 jours"
+    },
+    {
+      "type": "evenement",
+      "titre": "Rendez-vous médical (exemple)",
+      "date": "2026-12-01",
+      "debut": "10:00",
+      "fin": "11:00",
+      "lieu": null,
+      "dans": "dans 4 jours"
+    },
+    {
+      "type": "cours",
+      "titre": "Cours",
+      "date": "2026-12-01",
+      "debut": "14:00",
+      "fin": "18:00",
+      "lieu": null,
+      "dans": "dans 4 jours"
+    }
+  ],
+  "aujourdhui": {
+    "date": "2026-11-27",
+    "libelle": "vendredi 27 novembre",
+    "vacances": false,
+    "cours": [
+      {
+        "debut": "14:00",
+        "fin": "18:00",
+        "libelle": "Cours"
+      }
+    ],
+    "travail_statut": "connu",
+    "travail": [
+      {
+        "debut": "09:30",
+        "fin": "12:30",
+        "libelle": "Travail"
+      }
+    ],
+    "evenements": [
+      {
+        "id": "evt_1a2b3c01",
+        "titre": "Repas avec des amis (exemple)",
+        "date": "2026-11-27",
+        "debut": "19:30",
+        "fin": "21:00",
+        "toute_journee": false,
+        "lieu": "Centre-ville",
+        "source": "manuel"
+      }
+    ],
+    "creneaux_libres": [
+      {
+        "debut": "07:00",
+        "fin": "09:00"
+      },
+      {
+        "debut": "13:00",
+        "fin": "13:30",
+        "libelle": "repas compris"
+      },
+      {
+        "debut": "18:30",
+        "fin": "19:30"
+      },
+      {
+        "debut": "21:00",
+        "fin": "22:00"
+      }
+    ],
+    "charge": "chargee"
+  },
+  "demain": {
+    "date": "2026-11-28",
+    "libelle": "samedi 28 novembre",
+    "vacances": false,
+    "cours": [],
+    "travail_statut": "connu",
+    "travail": [
+      {
+        "debut": "10:00",
+        "fin": "16:00",
+        "libelle": "Travail"
+      }
+    ],
+    "evenements": [],
+    "creneaux_libres": [
+      {
+        "debut": "07:00",
+        "fin": "09:30"
+      },
+      {
+        "debut": "16:30",
+        "fin": "22:00"
+      }
+    ],
+    "charge": "chargee"
+  },
+  "a_valider": 3,
+  "taches_du_jour": [
+    {
+      "id": "tch_5c0a6ccd",
+      "titre": "Rédiger la page « À propos »",
+      "priorite": "critique",
+      "fait": false,
+      "fait_le": null,
+      "projet_id": "prj_7f3a91c2",
+      "echeance": "2026-11-29",
+      "duree_min": 45,
+      "note": null,
+      "origine": "notion",
+      "cree_le": "2026-11-20T18:02:00+01:00",
+      "ordre": 3
+    },
+    {
+      "id": "tch_5c0ac99a",
+      "titre": "Chercher un chargeur",
+      "priorite": "critique",
+      "fait": false,
+      "fait_le": null,
+      "projet_id": null,
+      "echeance": null,
+      "duree_min": 5,
+      "note": null,
+      "origine": "appli",
+      "cree_le": "2026-11-20T18:02:00+01:00",
+      "ordre": 10
+    },
+    {
+      "id": "tch_5c0ae889",
+      "titre": "Appeler l’administration (exemple)",
+      "priorite": "important",
+      "fait": false,
+      "fait_le": null,
+      "projet_id": null,
+      "echeance": "2026-11-28",
+      "duree_min": 20,
+      "note": null,
+      "origine": "notion",
+      "cree_le": "2026-11-20T18:02:00+01:00",
+      "ordre": 11
+    },
+    {
+      "id": "tch_5c0b0778",
+      "titre": "Lettre de motivation (exemple)",
+      "priorite": "important",
+      "fait": false,
+      "fait_le": null,
+      "projet_id": null,
+      "echeance": "2026-12-01",
+      "duree_min": null,
+      "note": "Plan en 10 minutes, rédaction samedi.",
+      "origine": "notion",
+      "cree_le": "2026-11-20T18:02:00+01:00",
+      "ordre": 12
+    },
+    {
+      "id": "tch_5c0aaaab",
+      "titre": "Mise en ligne",
+      "priorite": "important",
+      "fait": false,
+      "fait_le": null,
+      "projet_id": "prj_7f3a91c2",
+      "echeance": "2026-12-06",
+      "duree_min": null,
+      "note": null,
+      "origine": "notion",
+      "cree_le": "2026-11-20T18:02:00+01:00",
+      "ordre": 5
+    }
+  ],
+  "projets_actifs": [
+    {
+      "id": "prj_7f3a91c2",
+      "titre": "Portfolio (exemple)",
+      "avancement": 40,
+      "priorite": "critique",
+      "prochaine_action": "Rédiger la page « À propos »"
+    },
+    {
+      "id": "prj_c41d0e77",
+      "titre": "Réviser les partiels (exemple)",
+      "avancement": 30,
+      "priorite": "important",
+      "prochaine_action": "Fiche du chapitre 4"
+    }
+  ],
+  "capture_planning": {
+    "demandee": true,
+    "message": "Ton planning de travail s’arrête demain, samedi 28 novembre."
+  }
+}

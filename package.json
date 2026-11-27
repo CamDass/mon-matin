@@ -1,0 +1,14 @@
+{
+  "name": "mon-matin",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Appli personnelle du homelab : bilan du matin, projets, agenda, validations.",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server/index.js",
+    "seed": "node --disable-warning=ExperimentalWarning server/seed.js",
+    "test": "node --disable-warning=ExperimentalWarning --test server/test/"
+  }
+}

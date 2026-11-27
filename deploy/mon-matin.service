@@ -1,0 +1,31 @@
+[Unit]
+Description=Mon matin (appli du homelab)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@UTILISATEUR@
+Group=@UTILISATEUR@
+WorkingDirectory=@APP@
+EnvironmentFile=/etc/mon-matin/env
+Environment=TZ=Europe/Paris
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning server/index.js
+Restart=on-failure
+RestartSec=5
+
+# Durcissement
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadWritePaths=@DONNEES@
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

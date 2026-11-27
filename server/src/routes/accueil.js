@@ -1,0 +1,100 @@
+// /api/sante, /api/accueil, /api/widget
+import { VERSION } from '../config.js';
+import { ajouterJours, dateLocale, iso, libelleDate } from '../dates.js';
+import { calculerJours, prochainCourt, prochainsElements, statutActuel, statutCourt } from '../planning.js';
+import { compterAValider, listerProjets, tachesDuJour } from '../modeles.js';
+import { accroche, lireBilan, nombreMots } from '../bilans.js';
+
+function salutation(maintenant) {
+  const h = maintenant.getHours();
+  if (h < 5) return 'Bonne nuit';
+  if (h < 18) return 'Bonjour';
+  return 'Bonsoir';
+}
+
+/** Demande de capture du planning de travail (vraie si à jour au plus tard jusqu'à demain). */
+export function capturePlanning(aJour, aujourdhui) {
+  const demain = ajouterJours(aujourdhui, 1);
+  if (aJour && aJour > demain) return { demandee: false, message: null };
+  let message;
+  if (!aJour) message = "Aucun planning de travail n'est saisi.";
+  else if (aJour === demain) message = `Ton planning de travail s'arrête demain, ${libelleDate(aJour)}.`;
+  else if (aJour === aujourdhui) message = `Ton planning de travail s'arrête aujourd'hui, ${libelleDate(aJour)}.`;
+  else message = `Ton planning de travail s'est arrêté le ${libelleDate(aJour)}.`;
+  return { demandee: true, message };
+}
+
+function projetsActifs(db) {
+  return listerProjets(db, { statut: 'en_cours' });
+}
+
+/** Données communes à l'accueil et au widget. */
+function etatDuMoment(db, maintenant) {
+  const aujourdhui = dateLocale(maintenant);
+  const { aJour, jours } = calculerJours(db, aujourdhui, 7);
+  const statut = statutActuel(jours[0], jours[1], maintenant);
+  const prochains = prochainsElements(jours, maintenant, 6);
+  return { aujourdhui, aJour, jours, statut, prochains };
+}
+
+export function enregistrer(r) {
+  r.get('/api/sante', () => ({ ok: true, version: VERSION, maintenant: iso() }));
+
+  r.get('/api/accueil', (ctx) => {
+    const maintenant = ctx.maintenant();
+    const { db } = ctx;
+    const { aujourdhui, aJour, jours, statut, prochains } = etatDuMoment(db, maintenant);
+
+    const ligne = lireBilan(db, aujourdhui);
+    let bilan = { date: aujourdhui, disponible: false, lu: false, lu_le: null, accroche: null, mots: null };
+    let meteo = null;
+    if (ligne) {
+      let contenu = {};
+      try { contenu = JSON.parse(ligne.contenu); } catch { /* illisible */ }
+      bilan = {
+        date: aujourdhui,
+        disponible: true,
+        lu: !!ligne.lu_le,
+        lu_le: ligne.lu_le ?? null,
+        accroche: accroche(contenu),
+        mots: nombreMots(contenu),
+      };
+      const m = contenu.meteo;
+      if (m && typeof m === 'object') {
+        meteo = { min_c: m.min_c ?? null, max_c: m.max_c ?? null, conditions: m.conditions ?? null, conseil: m.conseil ?? null };
+      }
+    }
+
+    return {
+      maintenant: iso(maintenant),
+      salutation: salutation(maintenant),
+      date_libelle: libelleDate(aujourdhui),
+      statut_actuel: statut,
+      bilan,
+      meteo,
+      prochains,
+      aujourdhui: jours[0],
+      demain: jours[1],
+      a_valider: compterAValider(db),
+      taches_du_jour: tachesDuJour(db),
+      projets_actifs: projetsActifs(db).map((p) => ({
+        id: p.id, titre: p.titre, avancement: p.avancement, priorite: p.priorite, prochaine_action: p.prochaine_action,
+      })),
+      capture_planning: capturePlanning(aJour, aujourdhui),
+    };
+  });
+
+  r.get('/api/widget', (ctx) => {
+    const maintenant = ctx.maintenant();
+    const { db } = ctx;
+    const { aujourdhui, statut, prochains } = etatDuMoment(db, maintenant);
+    const ligne = lireBilan(db, aujourdhui);
+    return {
+      statut: statutCourt(statut),
+      prochain: prochainCourt(prochains[0], maintenant),
+      a_valider: compterAValider(db),
+      bilan_lu: !!ligne?.lu_le,
+      projets: projetsActifs(db).map((p) => ({ titre: p.titre, avancement: p.avancement })),
+    };
+  });
+}

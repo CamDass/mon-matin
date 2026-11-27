@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "memoire.schema.json",
+  "title": "Une entrée de la mémoire glissante (écrite en Markdown dans Notion, même structure qu'aujourd'hui)",
+  "type": "object",
+  "required": ["date", "sujets", "annonces"],
+  "properties": {
+    "date": { "$ref": "commun.schema.json#/$defs/date" },
+    "sujets": {
+      "type": "object",
+      "required": ["meteo", "monde", "france", "informatique", "emploi_du_temps", "objectifs", "mot_du_jour"],
+      "properties": {
+        "meteo": { "type": "string" },
+        "monde": { "type": "string" },
+        "france": { "type": "string" },
+        "informatique": { "type": "string" },
+        "emploi_du_temps": { "type": "string" },
+        "objectifs": { "type": "string" },
+        "mot_du_jour": { "type": "string" },
+        "mails": { "type": "string", "description": "Nouveau : résumé non nominatif (nombre de mails, dates transmises)." },
+        "decisions": { "type": "string", "description": "Nouveau : réponses Oui / Non reçues de l'appli." }
+      }
+    },
+    "annonces": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/annonce" } },
+    "podcast": { "type": "string", "description": "Seulement sur l'entrée la plus récente." }
+  }
+}

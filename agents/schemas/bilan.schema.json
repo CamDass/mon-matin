@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bilan.schema.json",
+  "title": "Sortie de l'agent de synthèse = fichier lu par l'appli (chiffré avant dépôt : data/bilan.enc.json)",
+  "type": "object",
+  "required": ["version", "agent", "date", "genere_le", "planning", "taches", "projets", "dates_detectees", "decisions_dates", "rappels", "podcast", "bilan_rapide", "inbox_appliquee"],
+  "properties": {
+    "version": { "const": 1 },
+    "agent": { "const": "synthese" },
+    "date": { "$ref": "commun.schema.json#/$defs/date" },
+    "genere_le": { "$ref": "commun.schema.json#/$defs/horodatage" },
+    "demo": { "type": "boolean", "description": "true = données fictives de test." },
+
+    "prive": {
+      "type": "object",
+      "description": "Réglages personnels, jamais en clair dans un fichier public : ils n'existent que dans ce fichier chiffré.",
+      "properties": {
+        "email_retour": { "type": "string", "description": "Adresse utilisée par le bouton « Envoyer à mes agents » (retour par e-mail)." },
+        "relais_url": { "type": "string", "pattern": "^https://" },
+        "relais_jeton": { "type": "string", "description": "Jeton d'écriture des retours sur le relais (option relais)." }
+      }
+    },
+
+    "inbox_appliquee": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "id des entrées envoyées par l'appli et déjà prises en compte : l'appli les retire de sa file locale."
+    },
+
+    "meteo": { "$ref": "meteo-actu.schema.json#/properties/meteo" },
+
+    "planning": {
+      "type": "object",
+      "required": ["a_jour_jusqu_au", "capture", "jours", "recommandations", "too_good_to_go"],
+      "properties": {
+        "a_jour_jusqu_au": { "$ref": "commun.schema.json#/$defs/date" },
+        "capture": { "$ref": "planning.schema.json#/properties/capture" },
+        "jours": { "$ref": "planning.schema.json#/properties/jours" },
+        "recommandations": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/recommandation" } },
+        "too_good_to_go": { "$ref": "planning.schema.json#/properties/too_good_to_go" }
+      }
+    },
+
+    "taches": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/tache" } },
+    "projets": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/projet" } },
+    "dates_detectees": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/dateDetectee" } },
+    "decisions_dates": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/decisionDate" } },
+    "rappels": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/rappel" } },
+
+    "mails": {
+      "type": "object",
+      "properties": {
+        "acces_ok": { "type": "boolean" },
+        "urgent": { "type": "array", "items": { "$ref": "#/$defs/mailCourt" } },
+        "a_repondre": { "type": "array", "items": { "$ref": "#/$defs/mailCourt" } },
+        "information_nombre": { "type": "integer", "minimum": 0 }
+      }
+    },
+
+    "mot_du_jour": {
+      "type": "object",
+      "properties": {
+        "mot": { "$ref": "mot-du-jour.schema.json#/properties/mot" },
+        "citation": { "$ref": "mot-du-jour.schema.json#/properties/citation" },
+        "philosophie": { "type": "string" }
+      }
+    },
+
+    "podcast": {
+      "type": "object",
+      "required": ["texte"],
+      "properties": {
+        "texte": { "type": "string", "description": "Texte oral, nombres en toutes lettres, sans sigle, sans lien." },
+        "mots": { "type": "integer" }
+      }
+    },
+
+    "bilan_rapide": {
+      "type": "object",
+      "required": ["markdown", "sources"],
+      "properties": {
+        "markdown": { "type": "string" },
+        "sources": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/source" } }
+      }
+    },
+
+    "notifications": {
+      "type": "object",
+      "description": "Ce qui a pu partir en notification, et ce qui n'a pas pu (affiché en premier dans l'appli et le podcast).",
+      "properties": {
+        "envoyees": { "type": "array", "items": { "type": "string" } },
+        "non_envoyees": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+
+    "erreurs": { "type": "array", "items": { "type": "string" }, "description": "Agents en échec, connecteurs inaccessibles, écriture Notion ratée…" }
+  },
+  "$defs": {
+    "mailCourt": {
+      "type": "object",
+      "required": ["id", "sujet", "resume"],
+      "properties": {
+        "id": { "type": "string" },
+        "de": { "type": "string" },
+        "sujet": { "type": "string" },
+        "resume": { "type": "string" },
+        "lien": { "type": "string", "pattern": "^https://" }
+      }
+    }
+  }
+}

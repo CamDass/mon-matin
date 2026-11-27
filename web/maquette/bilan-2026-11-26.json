@@ -1,0 +1,161 @@
+{
+  "version": 1,
+  "agent": "synthese",
+  "date": "2026-11-26",
+  "genere_le": "2026-11-26T06:31:00+01:00",
+  "demo": true,
+  "meteo": {
+    "ville": "Lille",
+    "verifie": true,
+    "min_c": 4,
+    "max_c": 9,
+    "conditions": "Couvert, éclaircies l’après-midi",
+    "pluie": "Averses faibles jusqu’à 10 h",
+    "vent": "Sud-ouest, 20 km/h, rafales 45 km/h",
+    "vigilances": "Aucune vigilance pour le Nord",
+    "tendance_demain": "Plus sec, 3 à 8 °C",
+    "conseil": "Manteau, écharpe, parapluie compact le matin",
+    "sources": [
+      {
+        "titre": "Météo-France, Lille (exemple)",
+        "url": "https://meteofrance.com/"
+      }
+    ]
+  },
+  "actualites": {
+    "monde": [],
+    "france": [
+      {
+        "titre": "Budget : vote reporté (exemple)",
+        "resume": "Texte de démonstration : le vote sur le budget est repoussé à la semaine prochaine après de nombreux amendements.",
+        "verifie": true,
+        "sources": [
+          {
+            "titre": "Source nationale (exemple)",
+            "url": "https://example.org/france"
+          }
+        ]
+      }
+    ],
+    "informatique": []
+  },
+  "planning": {
+    "a_jour_jusqu_au": "2026-11-28",
+    "capture": {
+      "demandee": true,
+      "message": "Ton planning de travail s’arrête demain, samedi 28 novembre."
+    },
+    "jours": [
+      {
+        "date": "2026-11-27",
+        "vacances": false,
+        "cours": [
+          {
+            "debut": "14:00",
+            "fin": "18:00",
+            "libelle": "Cours"
+          }
+        ],
+        "travail_statut": "connu",
+        "travail": [
+          {
+            "debut": "09:30",
+            "fin": "12:30",
+            "libelle": "Travail"
+          }
+        ],
+        "agenda": [],
+        "creneaux_libres": [
+          {
+            "debut": "07:00",
+            "fin": "09:00"
+          },
+          {
+            "debut": "13:00",
+            "fin": "13:30",
+            "libelle": "repas compris"
+          },
+          {
+            "debut": "18:30",
+            "fin": "19:30"
+          },
+          {
+            "debut": "21:00",
+            "fin": "22:00"
+          }
+        ],
+        "charge": "chargee"
+      },
+      {
+        "date": "2026-11-28",
+        "vacances": false,
+        "cours": [],
+        "travail_statut": "connu",
+        "travail": [
+          {
+            "debut": "10:00",
+            "fin": "16:00",
+            "libelle": "Travail"
+          }
+        ],
+        "agenda": [],
+        "creneaux_libres": [
+          {
+            "debut": "07:00",
+            "fin": "09:30"
+          },
+          {
+            "debut": "16:30",
+            "fin": "22:00"
+          }
+        ],
+        "charge": "chargee"
+      }
+    ],
+    "recommandations": []
+  },
+  "taches": [],
+  "projets": [],
+  "dates_detectees": [],
+  "decisions_dates": [],
+  "inbox_appliquee": [],
+  "rappels": [],
+  "mails": {
+    "acces_ok": true,
+    "urgent": [],
+    "a_repondre": [],
+    "information_nombre": 3
+  },
+  "mot_du_jour": {
+    "mot": {
+      "mot": "Sérendipité",
+      "nature": "nom féminin",
+      "definition": "Fait de trouver par hasard ce qu’on ne cherchait pas.",
+      "exemple": "Exemple fictif."
+    }
+  },
+  "podcast": {
+    "texte": "Bonjour, nous sommes le jeudi vingt-six novembre. Bilan de démonstration.\n\nTravail de neuf heures trente à midi trente, puis cours de quatorze à dix-huit heures.\n\nBonne journée.",
+    "mots": 27,
+    "audio_url": "/audio/2026-11-26.mp3"
+  },
+  "bilan_rapide": {
+    "markdown": "**Planning de travail à jour jusqu’au samedi 28 novembre** : envoie ta capture.\n\n**Météo Lille** : 4 à 9 °C, averses jusqu’à 10 h. Manteau + parapluie.\n\n**Aujourd’hui** : travail 9h30-12h30, cours 14h-18h, repas 19h30.\n\n**Critique** : Chercher un chargeur, 5 min\n**Critique** : Portfolio, page « À propos », 45 min\n\n**Mot du jour** : alacrité\n*Exemple fictif.*",
+    "sources": [
+      {
+        "titre": "Météo-France (exemple)",
+        "url": "https://meteofrance.com/"
+      },
+      {
+        "titre": "Source internationale (exemple)",
+        "url": "https://example.org/monde"
+      }
+    ]
+  },
+  "notifications": {
+    "envoyees": [],
+    "non_envoyees": []
+  },
+  "erreurs": [],
+  "lu_le": "2026-11-26T07:12:00+01:00"
+}

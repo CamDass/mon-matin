@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "meteo-actu.schema.json",
+  "title": "Sortie de l'agent 1 : météo et actualité",
+  "type": "object",
+  "required": ["agent", "date", "meteo", "actualites", "annonces", "non_verifie"],
+  "properties": {
+    "agent": { "const": "meteo-actu" },
+    "date": { "$ref": "commun.schema.json#/$defs/date" },
+    "meteo": {
+      "type": "object",
+      "required": ["ville", "verifie", "conseil", "sources"],
+      "properties": {
+        "ville": { "const": "Lille" },
+        "verifie": { "type": "boolean" },
+        "min_c": { "type": "number" },
+        "max_c": { "type": "number" },
+        "conditions": { "type": "string" },
+        "pluie": { "type": "string" },
+        "vent": { "type": "string" },
+        "vigilances": { "type": "string", "description": "Vigilances Météo-France, ou « non vérifié »." },
+        "tendance_demain": { "type": "string" },
+        "conseil": { "type": "string" },
+        "sources": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/source" } }
+      }
+    },
+    "actualites": {
+      "type": "object",
+      "required": ["monde", "france", "informatique"],
+      "properties": {
+        "monde": { "type": "array", "maxItems": 3, "items": { "$ref": "commun.schema.json#/$defs/itemActu" } },
+        "france": { "type": "array", "maxItems": 3, "items": { "$ref": "commun.schema.json#/$defs/itemActu" } },
+        "informatique": { "type": "array", "maxItems": 3, "items": { "$ref": "commun.schema.json#/$defs/itemActu" } }
+      }
+    },
+    "annonces": { "type": "array", "items": { "$ref": "commun.schema.json#/$defs/annonce" }, "description": "Événements à venir à garder dans la mémoire." },
+    "non_verifie": { "type": "array", "items": { "type": "string" }, "description": "Ce qui a été cherché sans pouvoir être vérifié." }
+  }
+}

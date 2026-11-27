@@ -1,0 +1,13 @@
+# Données locales (base, archives, audio) : jamais dans le dépôt
+data/
+*.db
+*.db-wal
+*.db-shm
+# Secrets
+.env
+env
+*.prive.*
+node_modules/
+
+# Valeurs personnelles des agents (URL Notion, lien Too Good To Go)
+agents/config.local.json

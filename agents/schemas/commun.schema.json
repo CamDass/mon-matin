@@ -1,0 +1,213 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "commun.schema.json",
+  "title": "Définitions communes (agents + appli)",
+  "$defs": {
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "heure": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+    "horodatage": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}" },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{2,63}$" },
+    "priorite": { "enum": ["critique", "important", "rappel"] },
+    "doute": { "enum": ["sur", "probable", "incertain"] },
+    "ouiNonDemander": { "enum": ["oui", "non", "a_demander"] },
+
+    "source": {
+      "type": "object",
+      "required": ["titre", "url"],
+      "properties": {
+        "titre": { "type": "string" },
+        "url": { "type": "string", "pattern": "^https://" }
+      }
+    },
+
+    "plage": {
+      "type": "object",
+      "required": ["debut", "fin"],
+      "properties": {
+        "debut": { "$ref": "#/$defs/heure" },
+        "fin": { "$ref": "#/$defs/heure" },
+        "libelle": { "type": "string" }
+      }
+    },
+
+    "creneau": {
+      "type": "object",
+      "required": ["date", "debut", "fin"],
+      "properties": {
+        "date": { "$ref": "#/$defs/date" },
+        "debut": { "$ref": "#/$defs/heure" },
+        "fin": { "$ref": "#/$defs/heure" }
+      }
+    },
+
+    "tache": {
+      "description": "Tâche simple : fait / pas fait, sans avancement.",
+      "type": "object",
+      "required": ["id", "titre", "priorite", "fait", "origine"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "titre": { "type": "string", "minLength": 1 },
+        "priorite": { "$ref": "#/$defs/priorite" },
+        "fait": { "type": "boolean" },
+        "origine": { "enum": ["notion", "appli", "mail"] },
+        "non_cochee_depuis": { "$ref": "#/$defs/date" },
+        "duree_estimee_min": { "type": "integer", "minimum": 1 },
+        "note": { "type": "string" }
+      }
+    },
+
+    "jalon": {
+      "type": "object",
+      "required": ["id", "titre", "fait"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "titre": { "type": "string" },
+        "fait": { "type": "boolean" },
+        "echeance": { "$ref": "#/$defs/date" }
+      }
+    },
+
+    "projet": {
+      "description": "Projet long : avancement en % (calculé depuis les jalons s'il y en a), statut, prochaine action.",
+      "type": "object",
+      "required": ["id", "titre", "priorite", "statut", "avancement", "jalons", "prochaine_action", "origine"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "titre": { "type": "string", "minLength": 1 },
+        "priorite": { "$ref": "#/$defs/priorite" },
+        "statut": { "enum": ["a_demarrer", "en_cours", "en_pause", "termine"] },
+        "avancement": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "jalons": { "type": "array", "items": { "$ref": "#/$defs/jalon" } },
+        "prochaine_action": { "type": "string" },
+        "echeance": { "$ref": "#/$defs/date" },
+        "origine": { "enum": ["notion", "appli"] },
+        "maj_le": { "$ref": "#/$defs/date" }
+      }
+    },
+
+    "dateDetectee": {
+      "description": "Format commun mails -> planning (section 4 du cahier des charges).",
+      "type": "object",
+      "required": ["id", "titre", "date", "source", "doute", "interet_agenda", "categorie"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "titre": { "type": "string" },
+        "date": { "$ref": "#/$defs/date" },
+        "heure": { "$ref": "#/$defs/heure" },
+        "heure_fin": { "$ref": "#/$defs/heure" },
+        "lieu": { "type": "string" },
+        "categorie": { "enum": ["colis", "facture", "concert", "rendez_vous", "echeance", "evenement", "autre"] },
+        "source": {
+          "type": "object",
+          "required": ["type", "ref"],
+          "properties": {
+            "type": { "enum": ["gmail", "notion", "appli", "autre"] },
+            "ref": { "type": "string", "description": "Identifiant du message Gmail ou lien." },
+            "lien": { "type": "string", "pattern": "^https://" },
+            "expediteur": { "type": "string" }
+          }
+        },
+        "doute": { "$ref": "#/$defs/doute" },
+        "interet_agenda": { "$ref": "#/$defs/ouiNonDemander" },
+        "raison": { "type": "string" }
+      }
+    },
+
+    "decisionDate": {
+      "description": "Décision du planning sur une date détectée.",
+      "type": "object",
+      "required": ["date_id", "avis_planning", "statut"],
+      "properties": {
+        "date_id": { "$ref": "#/$defs/id" },
+        "avis_planning": { "$ref": "#/$defs/ouiNonDemander" },
+        "raison": { "type": "string" },
+        "statut": {
+          "enum": ["ajoute_agenda", "lien_agenda_propose", "rappel_a_valider", "question_utilisateur", "ignore"],
+          "description": "ajoute_agenda = écrit dans Google Calendar (option b) ; lien_agenda_propose = bouton « Ajouter à Google Calendar » (option a) ; rappel_a_valider = affiché avec Oui / Non ; question_utilisateur = doute persistant, question posée dans l'appli ; ignore = rien à faire."
+        },
+        "evenement_agenda_id": { "type": "string" }
+      }
+    },
+
+    "rappel": {
+      "type": "object",
+      "required": ["id", "texte", "a_valider", "notification"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "texte": { "type": "string" },
+        "date": { "$ref": "#/$defs/date" },
+        "heure": { "$ref": "#/$defs/heure" },
+        "lie_a": { "$ref": "#/$defs/id", "description": "id d'une date détectée, tâche ou projet" },
+        "a_valider": { "type": "boolean", "description": "true = boutons Oui / Non dans l'appli" },
+        "question": { "type": "string" },
+        "lien": { "type": "string", "pattern": "^https://" },
+        "notification": {
+          "type": "object",
+          "required": ["envoyee"],
+          "properties": {
+            "envoyee": { "type": "boolean" },
+            "canal": { "enum": ["aucun", "push_routine", "google_agenda"] }
+          }
+        }
+      }
+    },
+
+    "jourPlanning": {
+      "type": "object",
+      "required": ["date", "vacances", "cours", "travail_statut", "travail", "creneaux_libres", "charge"],
+      "properties": {
+        "date": { "$ref": "#/$defs/date" },
+        "vacances": { "type": "boolean" },
+        "cours": { "type": "array", "items": { "$ref": "#/$defs/plage" } },
+        "travail_statut": { "enum": ["connu", "repos", "inconnu"] },
+        "travail": { "type": "array", "items": { "$ref": "#/$defs/plage" } },
+        "agenda": { "type": "array", "items": { "$ref": "#/$defs/plage" }, "description": "Rendez-vous déjà dans l'agenda ou dates détectées avec heure." },
+        "creneaux_libres": { "type": "array", "items": { "$ref": "#/$defs/plage" } },
+        "charge": { "enum": ["vide", "chargee", "tres_pleine", "inconnue"] }
+      }
+    },
+
+    "recommandation": {
+      "type": "object",
+      "required": ["ref_id", "type", "action"],
+      "properties": {
+        "ref_id": { "$ref": "#/$defs/id" },
+        "type": { "enum": ["tache", "projet"] },
+        "action": { "type": "string", "description": "Ce qu'il faut faire concrètement dans le créneau." },
+        "creneau": { "$ref": "#/$defs/creneau" },
+        "format": { "enum": ["bloc_long", "creneau_court", "micro_action"] },
+        "report": {
+          "type": "object",
+          "required": ["date", "raison"],
+          "properties": { "date": { "$ref": "#/$defs/date" }, "raison": { "type": "string" } }
+        }
+      }
+    },
+
+    "itemActu": {
+      "type": "object",
+      "required": ["titre", "resume", "verifie", "sources"],
+      "properties": {
+        "titre": { "type": "string" },
+        "resume": { "type": "string" },
+        "contexte": { "type": "string" },
+        "verifie": { "type": "boolean" },
+        "rappel_memoire": {
+          "type": "object",
+          "required": ["date", "il_y_a_jours"],
+          "properties": { "date": { "$ref": "#/$defs/date" }, "il_y_a_jours": { "type": "integer", "minimum": 1 } }
+        },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/source" } }
+      }
+    },
+
+    "annonce": {
+      "type": "object",
+      "required": ["date", "texte"],
+      "properties": {
+        "date": { "type": "string", "description": "Date ISO, ou texte (« début janvier 2027 ») si imprécise." },
+        "texte": { "type": "string" }
+      }
+    }
+  }
+}

@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "agent": "synthese",
+  "date": "2026-11-27",
+  "genere_le": "2026-11-27T06:34:00+01:00",
+  "demo": true,
+  "meteo": {
+    "ville": "Lille",
+    "verifie": true,
+    "min_c": 4,
+    "max_c": 9,
+    "conditions": "Couvert, éclaircies l’après-midi",
+    "pluie": "Averses faibles jusqu’à 10 h",
+    "vent": "Sud-ouest, 20 km/h, rafales 45 km/h",
+    "vigilances": "Aucune vigilance pour le Nord",
+    "tendance_demain": "Plus sec, 3 à 8 °C",
+    "conseil": "Manteau, écharpe, parapluie compact le matin",
+    "sources": [
+      {
+        "titre": "Météo-France, Lille (exemple)",
+        "url": "https://meteofrance.com/"
+      }
+    ]
+  },
+  "actualites": {
+    "monde": [
+      {
+        "titre": "Sommet sur le climat : accord partiel (exemple)",
+        "resume": "Texte de démonstration : les délégations ont adopté un texte sur le financement, sans calendrier de sortie des énergies fossiles.",
+        "contexte": "Ces sommets réunissent chaque année presque tous les pays. Un accord se décide à l’unanimité, d’où des textes souvent prudents.",
+        "verifie": true,
+        "rappel_memoire": {
+          "date": "2026-11-20",
+          "il_y_a_jours": 7
+        },
+        "sources": [
+          {
+            "titre": "Source internationale (exemple)",
+            "url": "https://example.org/monde"
+          }
+        ]
+      }
+    ],
+    "france": [
+      {
+        "titre": "Budget : vote reporté (exemple)",
+        "resume": "Texte de démonstration : le vote sur le budget est repoussé à la semaine prochaine après de nombreux amendements.",
+        "verifie": true,
+        "sources": [
+          {
+            "titre": "Source nationale (exemple)",
+            "url": "https://example.org/france"
+          }
+        ]
+      }
+    ],
+    "informatique": [
+      {
+        "titre": "Nouvelle version d’un navigateur (exemple)",
+        "resume": "Texte de démonstration : la mise à jour ajoute la prise en charge d’une nouvelle API de mise en page et corrige des failles.",
+        "contexte": "Une API, c’est un ensemble de fonctions qu’un site peut utiliser. Les failles corrigées touchaient la gestion de la mémoire.",
+        "verifie": false,
+        "sources": [
+          {
+            "titre": "Blog technique (exemple)",
+            "url": "https://example.org/info"
+          }
+        ]
+      }
+    ]
+  },
+  "planning": {
+    "a_jour_jusqu_au": "2026-11-28",
+    "capture": {
+      "demandee": true,
+      "message": "Ton planning de travail s’arrête demain, samedi 28 novembre."
+    },
+    "jours": [
+      {
+        "date": "2026-11-27",
+        "vacances": false,
+        "cours": [
+          {
+            "debut": "14:00",
+            "fin": "18:00",
+            "libelle": "Cours"
+          }
+        ],
+        "travail_statut": "connu",
+        "travail": [
+          {
+            "debut": "09:30",
+            "fin": "12:30",
+            "libelle": "Travail"
+          }
+        ],
+        "agenda": [],
+        "creneaux_libres": [
+          {
+            "debut": "07:00",
+            "fin": "09:00"
+          },
+          {
+            "debut": "13:00",
+            "fin": "13:30",
+            "libelle": "repas compris"
+          },
+          {
+            "debut": "18:30",
+            "fin": "19:30"
+          },
+          {
+            "debut": "21:00",
+            "fin": "22:00"
+          }
+        ],
+        "charge": "chargee"
+      },
+      {
+        "date": "2026-11-28",
+        "vacances": false,
+        "cours": [],
+        "travail_statut": "connu",
+        "travail": [
+          {
+            "debut": "10:00",
+            "fin": "16:00",
+            "libelle": "Travail"
+          }
+        ],
+        "agenda": [],
+        "creneaux_libres": [
+          {
+            "debut": "07:00",
+            "fin": "09:30"
+          },
+          {
+            "debut": "16:30",
+            "fin": "22:00"
+          }
+        ],
+        "charge": "chargee"
+      }
+    ],
+    "recommandations": []
+  },
+  "taches": [],
+  "projets": [],
+  "dates_detectees": [],
+  "decisions_dates": [],
+  "inbox_appliquee": [],
+  "rappels": [],
+  "mails": {
+    "acces_ok": true,
+    "urgent": [
+      {
+        "id": "msg-exemple-006",
+        "de": "Scolarité (exemple)",
+        "sujet": "Pièce manquante au dossier",
+        "resume": "Demande une attestation avant lundi midi."
+      }
+    ],
+    "a_repondre": [
+      {
+        "id": "msg-exemple-005",
+        "de": "Secrétariat (exemple)",
+        "sujet": "Question sur ton dossier",
+        "resume": "Demande tes disponibilités pour un rendez-vous la semaine prochaine."
+      }
+    ],
+    "information_nombre": 7
+  },
+  "mot_du_jour": {
+    "mot": {
+      "mot": "Alacrité",
+      "nature": "nom féminin",
+      "definition": "Enjouement, vivacité gaie.",
+      "exemple": "Exemple fictif : elle attaqua la journée avec alacrité."
+    },
+    "citation": {
+      "texte": "Exemple de citation pour la démonstration.",
+      "auteur": "Auteur fictif",
+      "fidelite": "paraphrase"
+    },
+    "philosophie": "Texte de démonstration : commencer petit, mais commencer aujourd’hui."
+  },
+  "podcast": {
+    "texte": "Bonjour, nous sommes le vendredi vingt-sept novembre. Ceci est un bilan de démonstration, avec des données fictives.\n\nD'abord, trois éléments t'attendent dans l'appli : un colis lundi, un rendez-vous à confirmer mercredi, et une facture avant jeudi.\n\nMétéo à Lille : quatre degrés au réveil, neuf l'après-midi, averses faibles jusqu'à dix heures. Prends le parapluie.\n\nTa journée : travail de neuf heures trente à midi trente, puis cours de quatorze heures à dix-huit heures. Ce soir, repas avec des amis à dix-neuf heures trente.\n\nObjectifs : chercher un chargeur, cinq minutes. Et quarante-cinq minutes de portfolio sur la page à propos, avant dimanche.\n\nTon planning de travail s'arrête demain : envoie la capture des prochains jours.\n\nCôté actualité, trois sujets, dont un qu'on suit depuis la semaine dernière.\n\nBonne journée.",
+    "mots": 130
+  },
+  "bilan_rapide": {
+    "markdown": "**Planning de travail à jour jusqu’au samedi 28 novembre** : envoie ta capture.\n\n**Météo Lille** : 4 à 9 °C, averses jusqu’à 10 h. Manteau + parapluie.\n\n**Aujourd’hui** : travail 9h30-12h30, cours 14h-18h, repas 19h30.\n\n**Critique** : Chercher un chargeur, 5 min\n**Critique** : Portfolio, page « À propos », 45 min\n\n**Mot du jour** : alacrité\n*Exemple fictif.*",
+    "sources": [
+      {
+        "titre": "Météo-France (exemple)",
+        "url": "https://meteofrance.com/"
+      },
+      {
+        "titre": "Source internationale (exemple)",
+        "url": "https://example.org/monde"
+      }
+    ]
+  },
+  "notifications": {
+    "envoyees": [],
+    "non_envoyees": []
+  },
+  "erreurs": [
+    "Notion inaccessible ce matin : les tâches viennent de la copie d’hier."
+  ],
+  "lu_le": null
+}
