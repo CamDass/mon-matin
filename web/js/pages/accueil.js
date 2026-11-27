@@ -1,8 +1,8 @@
 // Accueil : maintenant, bilan du jour, météo, prochains éléments, validations, priorités.
-import { h, remplir, icone, lecteur, heure, heureDe, quand, dateLocale, aujourdhui, progression, etiquettePriorite, vide, toast } from '../ui.js';
+import { h, remplir, icone, lecteur, heure, heureDe, quand, dateLocale, aujourdhui, vide, toast } from '../ui.js';
 import { api } from '../api.js';
 import { marquerLu } from './bilan.js';
-import { ligneTache, cocherTache } from './projets.js';
+import { cocherTache } from './projets.js';
 
 const TYPES = {
   cours: 'Cours',
@@ -29,16 +29,64 @@ export async function afficher(ctx) {
     return chargementBilan;
   }
 
-  // ------------------------------------------------ Cartes
+  // ------------------------------------------------ Mise en page « Aube » (identique à la maquette)
+  const minutes = (hm) => (hm ? Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5)) : null);
+  const maintenantMin = () => minutes((d.maintenant || '').slice(11, 16));
+  const TYPE_CLASSE = { cours: 'cours', travail: 'travail', evenement: 'evt', libre: 'libre', trajet: 'trajet', nuit: 'nuit' };
+
+  // Frise du jour : du début du premier engagement à la fin du dernier, marqueur sur l'heure actuelle.
+  function frise() {
+    const j = d.aujourdhui;
+    if (!j) return null;
+    const occ = [
+      ...(j.travail || []).map((p) => ({ ...p, type: 'travail' })),
+      ...(j.cours || []).map((p) => ({ ...p, type: 'cours' })),
+      ...(j.evenements || []).filter((e) => !e.toute_journee && e.debut && e.fin).map((e) => ({ debut: e.debut, fin: e.fin, type: 'evt' })),
+    ].map((p) => ({ ...p, a: minutes(p.debut), b: minutes(p.fin) })).sort((x, y) => x.a - y.a);
+    if (!occ.length) return null;
+    const debut = occ[0].a;
+    const fin = Math.max(...occ.map((p) => p.b));
+    const blocs = [...occ, ...(j.creneaux_libres || []).map((p) => ({ type: 'libre', a: Math.max(minutes(p.debut), debut), b: Math.min(minutes(p.fin), fin) }))]
+      .filter((p) => p.b > p.a).sort((x, y) => x.a - y.a);
+    const segments = [];
+    let t = debut;
+    for (const p of blocs) {
+      if (p.a > t) segments.push({ type: 'gap', duree: p.a - t });
+      if (p.b > t) {
+        segments.push({ type: p.type, duree: p.b - Math.max(p.a, t) });
+        t = p.b;
+      }
+    }
+    const total = fin - debut;
+    const pos = (m) => ((m - debut) / total) * 100;
+    const fmt = (m) => heure(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+    const now = maintenantMin();
+    const prochain = occ.find((p) => p.a > (now ?? -1) && p.a > debut);
+    const milieu = prochain && pos(prochain.a) > 18 && pos(prochain.a) < 82 ? prochain.a : null;
+    return [
+      h('div', { class: 'acc-tl', 'aria-hidden': 'true' },
+        segments.map((s) => h('span', { class: `t-${s.type}`, style: `flex:${s.duree}` })),
+        now != null && now >= debut && now <= fin ? h('i', { class: 'acc-tl-mark', style: `left:${pos(now)}%` }) : null),
+      h('div', { class: 'acc-tl-leg', 'aria-hidden': 'true' },
+        h('span', { style: 'left:0' }, fmt(debut)),
+        milieu != null ? h('span', { class: 'mil', style: `left:${pos(milieu)}%` }, fmt(milieu)) : null,
+        h('span', { style: 'right:0' }, fmt(fin))),
+    ];
+  }
+
   function carteMaintenant() {
     const s = d.statut_actuel;
     if (!s) return null;
-    const horaires = [s.depuis ? `depuis ${heure(s.depuis)}` : null, s.jusqu_a ? `jusqu'à ${heure(s.jusqu_a)}` : null].filter(Boolean).join(' · ');
-    return h('article', { class: `carte maintenant t-${s.type}` },
-      h('p', { class: 'surtitre' }, h('span', { class: 'point', 'aria-hidden': 'true' }), 'Maintenant', h('span', { class: 'sr' }, ` : ${TYPES[s.type] || s.type}`)),
-      h('h3', { class: 'maintenant-titre' }, s.libelle || TYPES[s.type]),
-      horaires ? h('p', { class: 'meta' }, horaires) : null,
-      s.suite ? h('p', { class: 'suite' }, s.suite) : null,
+    const plageTxt = s.depuis && s.jusqu_a ? `${heure(s.depuis)} – ${heure(s.jusqu_a)}` : s.jusqu_a ? `jusqu'à ${heure(s.jusqu_a)}` : '';
+    const suite = s.suite ? s.suite.charAt(0).toLowerCase() + s.suite.slice(1) : null;
+    return h('section', { class: 'acc-blk', 'aria-label': 'Maintenant' },
+      h('p', { class: 'acc-label' }, h('span', {}, 'Maintenant'), h('span', { class: 'tnum' }, heure((d.maintenant || '').slice(11, 16)))),
+      h('div', { class: 'acc-now' },
+        h('span', { class: `acc-dot k-${TYPE_CLASSE[s.type] || 'trajet'}`, 'aria-hidden': 'true' }),
+        h('strong', { class: 'acc-state' }, s.libelle || TYPES[s.type] || s.type),
+        plageTxt ? h('span', { class: 'acc-time tnum' }, plageTxt) : null),
+      frise(),
+      suite ? h('p', { class: 'acc-next' }, 'Ensuite : ', suite.replace(/\.$/, ''), '.') : null,
     );
   }
 
@@ -46,8 +94,8 @@ export async function afficher(ctx) {
     const actif = lecteur.cle === date && lecteur.etat !== 'arret';
     const lib = lecteur.cle === date && lecteur.etat === 'lecture' ? 'Pause' : lecteur.cle === date && lecteur.etat === 'pause' ? 'Reprendre' : 'Écouter';
     return [
-      h('button', { type: 'button', class: 'btn-ecouter', onclick: () => ecouter(date) }, icone(lib === 'Pause' ? 'pause' : 'ecouter', 18), lib),
-      actif ? h('button', { type: 'button', class: 'secondaire', onclick: () => lecteur.arreter(), 'aria-label': 'Arrêter la lecture' }, icone('stop', 16), 'Arrêter') : null,
+      h('button', { type: 'button', class: 'acc-btn primaire btn-ecouter', onclick: () => ecouter(date) }, icone(lib === 'Pause' ? 'pause' : 'ecouter', 16), lib),
+      actif ? h('button', { type: 'button', class: 'acc-btn fantome', onclick: () => lecteur.arreter(), 'aria-label': 'Arrêter la lecture' }, icone('stop', 14), 'Arrêter') : null,
     ];
   }
 
@@ -62,25 +110,22 @@ export async function afficher(ctx) {
 
   function carteBilan() {
     const b = d.bilan;
+    const duree = b?.mots ? `${Math.max(1, Math.round(b.mots / 150))} min` : '';
+    const lire = (txt) => h('a', { class: 'acc-btn fantome', href: '#/bilan' }, txt);
     if (!b || !b.disponible) {
-      return h('article', { class: 'carte bilan-absent' },
-        h('h3', {}, 'Le bilan de ce matin n’est pas encore arrivé'),
-        h('p', { class: 'meta' }, 'Il apparaîtra ici dès que les agents l’auront déposé.'),
-        h('a', { class: 'lien-fleche', href: '#/bilan' }, 'Voir le dernier bilan', icone('suivant', 16)));
+      return h('section', { class: 'acc-blk acc-bilan', 'aria-label': 'Bilan du jour' },
+        h('p', { class: 'acc-label' }, h('span', {}, 'Bilan')),
+        h('h3', { class: 'acc-bilan-titre' }, 'Le bilan de ce matin n’est pas encore arrivé'),
+        h('p', { class: 'acc-bilan-hook' }, 'Il apparaîtra ici dès que les agents l’auront déposé.'),
+        h('div', { class: 'acc-actions' }, lire('Voir le dernier bilan')));
     }
     const enLecture = lecteur.cle === b.date && lecteur.etat !== 'arret';
-    if (b.lu && !enLecture) {
-      return h('article', { class: 'carte bilan-lu' },
-        h('div', { class: 'carte-tete' }, h('h3', {}, `Bilan lu${b.lu_le ? ` à ${heureDe(b.lu_le)}` : ''}`), h('span', { class: 'etiquette ok' }, 'lu')),
-        b.accroche ? h('p', { class: 'accroche' }, b.accroche) : null,
-        h('a', { class: 'lien-fleche', href: '#/bilan' }, 'Relire le bilan', icone('suivant', 16)));
-    }
-    const minutes = b.mots ? Math.max(1, Math.round(b.mots / 150)) : null;
-    return h('article', { class: 'carte bilan-pret' },
-      h('h3', {}, 'Ton bilan du jour est prêt'),
-      b.accroche ? h('p', { class: 'accroche' }, b.accroche) : null,
-      minutes ? h('p', { class: 'meta' }, `${b.mots} mots · environ ${minutes} min d'écoute`) : null,
-      h('div', { class: 'rangee', id: 'ecoute-accueil' }, boutonsEcoute(b.date), h('a', { class: 'bouton secondaire', href: '#/bilan' }, 'Lire')),
+    const lu = b.lu && !enLecture;
+    return h('section', { class: `acc-blk acc-bilan${lu ? ' lu' : ''}`, 'aria-label': 'Bilan du jour' },
+      h('p', { class: 'acc-label' }, h('span', {}, 'Bilan'), h('span', { class: 'tnum' }, lu && b.lu_le ? `lu à ${heureDe(b.lu_le)}` : duree)),
+      h('h3', { class: 'acc-bilan-titre' }, lu ? 'Bilan du jour lu' : 'Ton bilan du jour est prêt'),
+      b.accroche ? h('p', { class: 'acc-bilan-hook' }, b.accroche) : null,
+      h('div', { class: 'acc-actions', id: 'ecoute-accueil' }, boutonsEcoute(b.date), lire(lu ? 'Relire' : 'Lire')),
     );
   }
 
@@ -88,68 +133,67 @@ export async function afficher(ctx) {
     const m = d.meteo;
     if (!m) return null;
     const temp = m.min_c != null && m.max_c != null ? `${m.min_c} à ${m.max_c} °C` : null;
-    return h('article', { class: 'carte meteo-ligne' },
-      h('p', {}, h('strong', {}, [temp, m.conditions].filter(Boolean).join(' · ') || 'Météo'), m.conseil ? h('span', { class: 'conseil' }, m.conseil) : null));
+    return h('p', { class: 'acc-meteo' }, icone('meteo', 20),
+      h('span', {}, temp ? h('b', {}, temp) : null, temp && m.conditions ? ' · ' : null, m.conditions || null));
   }
 
   function prochainement() {
     const l = d.prochains || [];
-    return [
-      h('h2', {}, 'Prochainement'),
-      l.length
-        ? h('article', { class: 'carte carte-liste' }, h('ul', { class: 'liste prochains' }, l.map((p) => {
-            const jour = !p.date || p.date === aujourdhui() ? '' : quand(p.date) === 'demain' ? 'demain' : dateLocale(p.date, { weekday: 'short', day: 'numeric' });
-            return h('li', { class: `prochain t-${p.type}` },
-              h('span', { class: 'prochain-heure' }, h('span', { class: 'prochain-jour' }, jour), p.debut ? heure(p.debut) : 'journée'),
-              h('span', { class: 'prochain-corps' },
-                h('span', { class: 'prochain-titre' }, h('span', { class: `etiquette t-${p.type}` }, TYPES[p.type] || p.type), ' ', p.titre && p.titre !== TYPES[p.type] ? p.titre : null),
-                h('span', { class: 'meta' }, [p.fin ? `jusqu'à ${heure(p.fin)}` : null, p.lieu, p.dans !== jour ? p.dans : null].filter(Boolean).join(' · '))),
-            );
-          })))
-        : vide('Rien de prévu sur les 7 prochains jours.'),
-    ];
-  }
-
-  function aValider() {
-    const n = d.a_valider || 0;
-    ctx.majPastille(n);
-    if (!n) return [h('h2', {}, 'À valider'), vide('Rien à valider.')];
-    return [h('h2', {}, 'À valider'),
-      h('a', { class: 'carte carte-lien a-valider', href: '#/valider' },
-        h('span', { class: 'gros-nombre' }, String(n)),
-        h('span', {}, `${n > 1 ? 'éléments attendent' : 'élément attend'} ta réponse`),
-        h('span', { class: 'chevron', 'aria-hidden': 'true' }, icone('suivant', 18)))];
+    if (!l.length) return [h('h4', { class: 'acc-sec-titre' }, 'Prochainement'), vide('Rien de prévu sur les 7 prochains jours.')];
+    return h('section', { class: 'acc-sec' },
+      h('h4', { class: 'acc-sec-titre' }, 'Prochainement'),
+      h('ul', { class: 'acc-list' }, l.slice(0, 4).map((p) => {
+        const jour = !p.date || p.date === aujourdhui() ? null : quand(p.date) === 'demain' ? 'demain' : dateLocale(p.date, { weekday: 'long', day: 'numeric', month: 'long' });
+        const horaire = p.debut ? (p.fin ? `${heure(p.debut)} – ${heure(p.fin)}` : heure(p.debut)) : 'toute la journée';
+        const generique = !p.titre || p.titre === TYPES[p.type];
+        const titre = generique ? (jour ? jour.charAt(0).toUpperCase() + jour.slice(1) : "Aujourd'hui") : p.titre;
+        const sous = [generique ? null : jour, horaire, p.lieu].filter(Boolean).join(' · ');
+        return h('li', { class: 'acc-row' },
+          h('span', { class: `acc-kind k-${TYPE_CLASSE[p.type] || 'evt'}` }, TYPES[p.type] || p.type),
+          h('span', { class: 'acc-row-main' }, h('b', {}, titre), h('span', { class: 'tnum' }, sous)),
+          h('span', { class: 'acc-rel tnum' }, p.dans || ''));
+      })));
   }
 
   function priorites() {
     const taches = d.taches_du_jour || [];
     const projets = d.projets_actifs || [];
-    return [
-      h('h2', {}, 'Priorités'),
-      taches.length
-        ? h('article', { class: 'carte carte-liste' }, h('ul', { class: 'liste' }, taches.map((t) => ligneTache(t, { surCocher: cocherTache(taches, rendre), avecPriorite: true }))))
-        : vide('Aucune tâche critique ou importante en attente.'),
-      projets.length ? h('h2', { class: 'sous-titre' }, 'Projets en cours') : null,
-      projets.map((p) => h('a', { class: 'carte carte-lien projet-court', href: `#/projets/${encodeURIComponent(p.id)}` },
-        h('div', { class: 'carte-tete' }, h('h3', {}, p.titre), etiquettePriorite(p.priorite)),
-        progression(p.avancement, `Avancement de ${p.titre}`),
-        h('p', { class: 'meta' }, `${p.avancement} %${p.prochaine_action ? ` · ${p.prochaine_action}` : ''}`),
-        h('span', { class: 'chevron', 'aria-hidden': 'true' }, icone('suivant', 18)))),
-    ];
+    ctx.majPastille(d.a_valider || 0);
+    if (!taches.length && !projets.length) return [h('h4', { class: 'acc-sec-titre' }, 'Priorités'), vide('Aucune priorité en attente.')];
+    const cocher = cocherTache(taches, rendre);
+    const PRIO = { critique: ['crit', 'Critique'], important: ['imp', 'Important'], rappel: ['rap', 'Rappel'] };
+    return h('section', { class: 'acc-sec' },
+      h('h4', { class: 'acc-sec-titre' }, 'Priorités'),
+      h('ul', { class: 'acc-list' },
+        taches.slice(0, 3).map((t) => {
+          const [k, lib] = PRIO[t.priorite] || PRIO.rappel;
+          const id = `acc-t-${t.id}`;
+          return h('li', { class: `acc-row acc-task${t.fait ? ' fait' : ''}` },
+            h('input', { type: 'checkbox', class: `acc-chk k-${k}`, id, checked: t.fait, 'aria-label': `Marquer « ${t.titre} » comme fait`, onchange: (e) => cocher(t, e.target.checked) }),
+            h('label', { class: 'acc-task-t', for: id }, t.titre),
+            h('span', { class: `acc-tag k-${k}` }, lib));
+        }),
+        projets.map((p) => h('li', { class: 'acc-row acc-prow' },
+          h('a', { class: 'acc-prow-lien', href: `#/projets/${encodeURIComponent(p.id)}` },
+            h('span', { class: 'acc-row-main' }, h('b', {}, p.titre), h('span', {}, `Projet${p.prochaine_action ? ` · prochaine action : ${p.prochaine_action}` : ''}`)),
+            h('span', { class: 'acc-pct tnum' }, `${p.avancement} %`),
+            h('div', { class: 'acc-bar', role: 'progressbar', 'aria-label': `Avancement de ${p.titre}`, 'aria-valuenow': p.avancement, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('span', { style: `width:${p.avancement}%` })))))),
+    );
   }
 
   function rendre() {
     if (!ctx.actif()) return;
-    ctx.titre(d.salutation || 'Bonjour');
+    ctx.titre('Ta journée');
     const cap = d.capture_planning;
-    remplir(ctx.racine, 
+    remplir(ctx.racine,
       cap?.demandee ? h('div', { class: 'bandeau alerte', role: 'alert' }, h('strong', {}, 'Planning de travail à envoyer'), cap.message) : null,
-      carteMaintenant(),
-      carteBilan(),
-      ligneMeteo(),
-      prochainement(),
-      aValider(),
-      priorites(),
+      h('div', { class: 'acc' },
+        carteMaintenant(),
+        carteBilan(),
+        ligneMeteo(),
+        prochainement(),
+        priorites(),
+      ),
     );
   }
 
@@ -168,7 +212,7 @@ export async function afficher(ctx) {
     const zone = document.getElementById('ecoute-accueil');
     if (zone && ctx.actif()) {
       if (etat === 'arret' && b.lu) rendre();
-      else remplir(zone, ...boutonsEcoute(b.date).filter(Boolean), h('a', { class: 'bouton secondaire', href: '#/bilan' }, 'Lire'));
+      else remplir(zone, ...boutonsEcoute(b.date).filter(Boolean), h('a', { class: 'acc-btn fantome', href: '#/bilan' }, b.lu ? 'Relire' : 'Lire'));
     }
   });
 

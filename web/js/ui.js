@@ -37,6 +37,7 @@ const ICONES = {
   pause: 'M8 5v14M16 5v14',
   stop: 'M6 6h12v12H6z',
   externe: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
+  meteo: 'M7.5 15.5a4 4 0 0 1 .3-8 5 5 0 0 1 9.4 1.6 3.3 3.3 0 0 1-.2 6.4zM9 18.5l-.8 2M13 18.5l-.8 2M17 18.5l-.8 2',
 };
 export function icone(nom, taille = 20) {
   const s = document.createElementNS(SVG, 'svg');
