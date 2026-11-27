@@ -26,3 +26,7 @@ npm test
 ## Production
 
 Sur le conteneur, en root : `bash /opt/mon-matin/deploy/install.sh --demo`, puis `bash /opt/mon-matin/deploy/update.sh` à chaque mise à jour.
+
+## Polices
+
+Figtree et Instrument Sans, hébergées dans `web/fonts/` (SIL Open Font License 1.1, textes dans `web/fonts/OFL-*.txt`). Aucun appel à Google Fonts.
