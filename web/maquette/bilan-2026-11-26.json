@@ -5,7 +5,7 @@
   "genere_le": "2026-11-26T06:31:00+01:00",
   "demo": true,
   "meteo": {
-    "ville": "Lille",
+    "ville": "Paris",
     "verifie": true,
     "min_c": 4,
     "max_c": 9,
@@ -17,7 +17,7 @@
     "conseil": "Manteau, écharpe, parapluie compact le matin",
     "sources": [
       {
-        "titre": "Météo-France, Lille (exemple)",
+        "titre": "Météo-France, Paris (exemple)",
         "url": "https://meteofrance.com/"
       }
     ]
@@ -140,7 +140,7 @@
     "audio_url": "/audio/2026-11-26.mp3"
   },
   "bilan_rapide": {
-    "markdown": "**Planning de travail à jour jusqu’au samedi 28 novembre** : envoie ta capture.\n\n**Météo Lille** : 4 à 9 °C, averses jusqu’à 10 h. Manteau + parapluie.\n\n**Aujourd’hui** : travail 9h30-12h30, cours 14h-18h, repas 19h30.\n\n**Critique** : Chercher un chargeur, 5 min\n**Critique** : Portfolio, page « À propos », 45 min\n\n**Mot du jour** : alacrité\n*Exemple fictif.*",
+    "markdown": "**Planning de travail à jour jusqu’au samedi 28 novembre** : envoie ta capture.\n\n**Météo Paris** : 4 à 9 °C, averses jusqu’à 10 h. Manteau + parapluie.\n\n**Aujourd’hui** : travail 9h30-12h30, cours 14h-18h, repas 19h30.\n\n**Critique** : Chercher un chargeur, 5 min\n**Critique** : Portfolio, page « À propos », 45 min\n\n**Mot du jour** : alacrité\n*Exemple fictif.*",
     "sources": [
       {
         "titre": "Météo-France (exemple)",

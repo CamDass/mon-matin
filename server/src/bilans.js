@@ -40,7 +40,18 @@ export function nombreMots(bilan) {
   return bilan.podcast?.texte ? compterMots(bilan.podcast.texte) : null;
 }
 
-/** Bilan complet renvoyé à l'appli : contenu + lu_le, et podcast.audio_url si le MP3 existe. */
+/** Formats audio acceptés pour le podcast, du préféré au moins bon (taille sur iPhone). */
+export const FORMATS_AUDIO = ['m4a', 'mp3', 'opus', 'ogg', 'wav'];
+
+/** Fichier audio du podcast d'une date, s'il existe : « 2026-12-04.m4a ». */
+export function fichierAudio(dossierDonnees, date) {
+  for (const ext of FORMATS_AUDIO) {
+    if (fs.existsSync(path.join(dossierDonnees, 'audio', `${date}.${ext}`))) return `${date}.${ext}`;
+  }
+  return null;
+}
+
+/** Bilan complet renvoyé à l'appli : contenu + lu_le, et podcast.audio_url si le fichier audio existe. */
 export function bilanSortie(ligne, dossierDonnees) {
   let bilan;
   try {
@@ -48,9 +59,9 @@ export function bilanSortie(ligne, dossierDonnees) {
   } catch {
     bilan = { date: ligne.date, erreurs: ['bilan stocké illisible'] };
   }
-  const audio = path.join(dossierDonnees, 'audio', `${ligne.date}.mp3`);
-  if (fs.existsSync(audio)) {
-    bilan.podcast = { ...(bilan.podcast ?? {}), audio_url: `/audio/${ligne.date}.mp3` };
+  const audio = fichierAudio(dossierDonnees, ligne.date);
+  if (audio) {
+    bilan.podcast = { ...(bilan.podcast ?? {}), audio_url: `/audio/${audio}` };
   }
   bilan.lu_le = ligne.lu_le ?? null;
   return bilan;

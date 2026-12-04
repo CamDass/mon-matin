@@ -1,6 +1,8 @@
 // Configuration par variables d'environnement (voir server/README.md et deploy/env.example).
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { idPage } from './notion.js';
+import { lireBinClaude } from './claude.js';
 
 /** Racine du projet (dossier qui contient package.json, server/, web/). */
 export const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -17,7 +19,9 @@ function liste(valeur, separateur) {
 /**
  * Lit la configuration. `surcharges` permet aux tests d'imposer des valeurs.
  * @returns {{port:number, hote:string, dossierDonnees:string, dossierWeb:string, logins:string[],
- *   jetonAgents:string, icsUrls:string[], journal:boolean, rafraichissementIcs:boolean}}
+ *   jetonAgents:string, icsUrls:string[], notion:{jeton:string, objectifs:string|null, emploiDuTemps:string|null, memoire:string|null},
+ *   journal:boolean, rafraichissementIcs:boolean, synchroNotion:boolean, planificateurBilan:boolean,
+ *   claudeBin:string[], lanceurBilan:string[]|null, fetch:Function|undefined, env:object}}
  */
 export function lireConfig(env = process.env, surcharges = {}) {
   const port = Number.parseInt(env.MONMATIN_PORT ?? '', 10);
@@ -32,8 +36,23 @@ export function lireConfig(env = process.env, surcharges = {}) {
     logins: liste(env.MONMATIN_LOGINS, ','),
     jetonAgents: (env.MONMATIN_JETON_AGENTS ?? '').trim(),
     icsUrls: liste(env.MONMATIN_ICS_URLS, /[\s,]+/),
+    notion: {
+      jeton: (env.MONMATIN_NOTION_TOKEN ?? '').trim(),
+      objectifs: idPage(env.MONMATIN_NOTION_OBJECTIFS),
+      emploiDuTemps: idPage(env.MONMATIN_NOTION_EMPLOI_DU_TEMPS),
+      memoire: idPage(env.MONMATIN_NOTION_MEMOIRE),
+    },
+    env,
+    // Claude Code : MONMATIN_CLAUDE_BIN (chemin ou liste JSON), voir claude.js.
+    claudeBin: lireBinClaude(env.MONMATIN_CLAUDE_BIN),
+    // Commande du lanceur de bilan (défaut : node matin/lancer.mjs) ; les tests y mettent un faux lanceur.
+    lanceurBilan: null,
+    // fetch utilisé pour Notion et le géocodage météo (les tests y mettent un faux).
+    fetch: undefined,
     journal: true,
     rafraichissementIcs: true,
+    synchroNotion: true,
+    planificateurBilan: true,
     ...surcharges,
   };
 }

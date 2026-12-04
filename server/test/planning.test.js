@@ -83,10 +83,10 @@ test('planning : vacances et événements', async () => {
   const v = await t.post('/api/vacances', { debut: '2026-11-24', fin: '2026-11-25', libelle: 'Pont' });
   assert.equal(v.statut, 201);
   assert.match(v.corps.id, /^vac_/);
-  const e = await t.post('/api/evenements', { titre: 'Dentiste', date: '2026-11-27', debut: '19:00', fin: '20:00', lieu: 'Lille' });
+  const e = await t.post('/api/evenements', { titre: 'Dentiste', date: '2026-11-27', debut: '19:00', fin: '20:00', lieu: 'Paris' });
   assert.equal(e.statut, 201);
   assert.deepEqual({ ...e.corps, id: undefined }, {
-    id: undefined, titre: 'Dentiste', date: '2026-11-27', debut: '19:00', fin: '20:00', toute_journee: false, lieu: 'Lille', source: 'manuel',
+    id: undefined, titre: 'Dentiste', date: '2026-11-27', debut: '19:00', fin: '20:00', toute_journee: false, lieu: 'Paris', source: 'manuel',
   });
   const tj = await t.post('/api/evenements', { titre: 'Anniversaire', date: '2026-11-27' });
   assert.equal(tj.corps.toute_journee, true);

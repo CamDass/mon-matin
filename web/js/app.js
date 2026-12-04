@@ -6,6 +6,8 @@ import * as bilan from './pages/bilan.js';
 import * as projets from './pages/projets.js';
 import * as agenda from './pages/agenda.js';
 import * as valider from './pages/valider.js';
+import * as bienvenue from './pages/bienvenue.js';
+import * as reglages from './pages/reglages.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -21,6 +23,8 @@ const ROUTES = [
   { re: /^\/projets\/([\w-]+)$/, page: projets.afficherDetail, onglet: 'projets', titre: 'Projet', parent: '#/projets', retour: 'Projets' },
   { re: /^\/agenda$/, page: agenda.afficher, onglet: 'agenda', titre: 'Agenda' },
   { re: /^\/valider$/, page: valider.afficher, onglet: 'valider', titre: 'À valider' },
+  { re: /^\/reglages$/, page: reglages.afficher, titre: 'Réglages', parent: '#/', retour: 'Accueil', horsMaquette: true },
+  { re: /^\/bienvenue$/, page: bienvenue.afficher, titre: 'Bienvenue', plein: true, horsMaquette: true },
 ];
 
 let jeton = 0;
@@ -73,6 +77,11 @@ async function router() {
     location.replace('#/');
     return;
   }
+  // En maquette (données fictives, sans serveur), ni l'écran d'arrivée ni les réglages n'ont de sens.
+  if (route.horsMaquette && estMaquette) {
+    location.replace('#/');
+    return;
+  }
   const params = chemin.match(route.re).slice(1);
 
   // Pile de navigation : revenir sur l'avant-dernier = retour arrière.
@@ -92,6 +101,10 @@ async function router() {
     if (a.dataset.onglet === route.onglet) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
+  document.body.classList.toggle('plein-ecran', !!route.plein);
+  const reglagesLien = $('#btn-reglages');
+  if (route.titre === 'Réglages') reglagesLien.setAttribute('aria-current', 'page');
+  else reglagesLien.removeAttribute('aria-current');
   const retour = $('#btn-retour');
   retour.hidden = !route.parent;
   retour.dataset.parent = route.parent || '';
@@ -158,8 +171,24 @@ window.addEventListener('monmatin:reseau', (e) => {
 });
 
 // ---------------------------------------------------------------- Démarrage
-function init() {
-  if (estMaquette) $('#etiquette-maquette').hidden = false;
+// Première ouverture : si l'installation n'est pas terminée, on propose l'écran d'arrivée.
+// Un échec réseau ou une réponse lente ne bloque jamais l'appli.
+async function verifierInstallation() {
+  if (estMaquette || cheminActuel() === '/bienvenue') return;
+  try {
+    const r = await Promise.race([
+      api.get('/installation'),
+      new Promise((_, refus) => setTimeout(() => refus(new Error('délai')), 4000)),
+    ]);
+    if (r && r.terminee === false) location.replace('#/bienvenue');
+  } catch {}
+}
+
+async function init() {
+  if (estMaquette) {
+    $('#etiquette-maquette').hidden = false;
+    $('#btn-reglages').hidden = true;
+  }
   $('#btn-retour').addEventListener('click', retourArriere);
   window.addEventListener('hashchange', router);
   document.addEventListener('visibilitychange', () => {
@@ -175,6 +204,7 @@ function init() {
     rafraichirPastille();
   });
   window.addEventListener('offline', () => toast('Connexion perdue. Les données affichées peuvent dater.'));
+  await verifierInstallation();
   router();
   rafraichirPastille();
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});

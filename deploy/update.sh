@@ -24,6 +24,10 @@ if [ -f "$MONMATIN_DATA/mon-matin.db" ]; then
   sqlite3 "$MONMATIN_DATA/mon-matin.db" ".backup '$MONMATIN_DATA/sauvegardes/avant-maj-$(date +%Y%m%d-%H%M%S).db'"
 fi
 
+# Unités systemd (retire l'ancien minuteur du bilan, désormais planifié par l'appli) et Claude Code à jour.
+systemctl disable --now mon-matin-bilan.timer >/dev/null 2>&1 || true
+bash "$APP/deploy/services.sh"
+command -v claude >/dev/null && npm install -g --silent @anthropic-ai/claude-code@latest || true
 systemctl restart mon-matin
 sleep 2
 curl -fsS "http://127.0.0.1:${MONMATIN_PORT:-3080}/api/sante" && echo && echo "Mis à jour : $ANCIEN → $NOUVEAU"

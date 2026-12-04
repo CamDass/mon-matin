@@ -38,6 +38,7 @@ export function ligneTache(t, { surCocher, surSupprimer, avecPriorite = false } 
     t.duree_min ? `${t.duree_min} min` : null,
     !t.fait ? echeance(t.echeance) : null,
     t.fait && t.fait_le ? `faite ${ilYa(t.fait_le)}` : null,
+    t.origine === 'notion' ? h('span', { class: 'origine-notion', title: 'Case de ta page Notion « objectif » : la cocher ici la coche aussi dans Notion' }, 'Notion') : null,
   ]);
   return h('li', { class: `tache${t.fait ? ' faite' : ''}${t._temp ? ' en-attente' : ''}` },
     h('input', {
@@ -48,7 +49,7 @@ export function ligneTache(t, { surCocher, surSupprimer, avecPriorite = false } 
       h('span', { class: 'tache-titre' }, t.titre),
       meta.length ? h('span', { class: 'meta' }, meta) : null,
     ),
-    surSupprimer && !t._temp
+    surSupprimer && !t._temp && t.origine !== 'notion'
       ? h('button', { type: 'button', class: 'btn-icone', 'aria-label': `Supprimer « ${t.titre} »`, onclick: () => surSupprimer(t) }, icone('croix', 18))
       : null,
   );

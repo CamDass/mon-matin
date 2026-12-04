@@ -33,6 +33,7 @@ Validation  { id, type: "date"|"rappel"|"question", titre, detail: string|null, 
               lien_agenda: string|null,   // URL Google Agenda pré-remplie, calculée par le serveur si date présente
               non_notifie: bool, source: { type: "gmail"|"agents"|"appli", ref?: string, expediteur?: string }|null,
               bilan_date: date|null, cree_le: ISO }
+Note        { id, texte, cree_le: ISO, lue_le: ISO|null }   // note laissée à l'assistant depuis l'Accueil, lue au bilan suivant
 JourPlanning { date, libelle: "jeudi 27 novembre", vacances: bool, cours: Plage[], travail_statut: "connu"|"repos"|"inconnu",
                travail: Plage[], evenements: Evenement[], creneaux_libres: Plage[], charge: "vide"|"chargee"|"tres_pleine"|"inconnue" }
 ```
@@ -69,7 +70,8 @@ Le **bilan** est l'objet produit par l'agent de synthèse : format `agents/schem
   "a_valider": 3,
   "taches_du_jour": [ "<Tache>" ],
   "projets_actifs": [ { "id": "prj_x", "titre": "Portfolio", "avancement": 40, "priorite": "critique", "prochaine_action": "…" } ],
-  "capture_planning": { "demandee": true, "message": "Ton planning de travail s'arrête demain, samedi 28 novembre." }
+  "capture_planning": { "demandee": true, "message": "Ton planning de travail s'arrête demain, samedi 28 novembre." },
+  "notes_en_attente": 1
 }
 ```
 - `statut_actuel.type` : `"cours" | "travail" | "evenement" | "trajet" | "libre" | "nuit"` (nuit = avant 07:00 ou après 22:30).
@@ -91,8 +93,8 @@ Le **bilan** est l'objet produit par l'agent de synthèse : format `agents/schem
 - `DELETE /api/projets/:id` → `{ "ok": true }` (les tâches du projet sont supprimées).
 - `GET /api/taches[?projet=<id>|aucun][&fait=0|1]` → `Tache[]`.
 - `POST /api/taches` `{ titre, priorite?, projet_id?, echeance?, duree_min?, note? }` → `Tache` (201).
-- `PATCH /api/taches/:id` (titre, priorite, fait, projet_id, echeance, duree_min, note, ordre) → `Tache` ; `fait: true` remplit `fait_le`.
-- `DELETE /api/taches/:id` → `{ "ok": true }`.
+- `PATCH /api/taches/:id` (titre, priorite, fait, projet_id, echeance, duree_min, note, ordre) → `Tache` ; `fait: true` remplit `fait_le`. Sur une tâche `origine: "notion"`, changer `fait` coche ou décoche la case dans Notion (envoi immédiat, sinon à la synchro suivante).
+- `DELETE /api/taches/:id` → `{ "ok": true }` ; 409 pour une tâche venue de Notion (à supprimer dans Notion).
 - `GET /api/idees[?archivee=0|1]` → `Idee[]`.
 - `POST /api/idees` `{ texte, tags? }` → `Idee` (201).
 - `PATCH /api/idees/:id` (texte, tags, archivee) → `Idee`. `DELETE /api/idees/:id`.
@@ -100,7 +102,7 @@ Le **bilan** est l'objet produit par l'agent de synthèse : format `agents/schem
 
 ### Planning et agenda
 - `GET /api/planning?debut=AAAA-MM-JJ&jours=7` (défauts : aujourd'hui, 7 ; max 31) → `{ "a_jour_jusqu_au": date|null, "jours": JourPlanning[] }`.
-- `PUT /api/planning/travail` `{ "plages": [ { "date", "debut", "fin", "libelle"? } ], "repos": [date], "a_jour_jusqu_au": date }` → remplace travail et repos sur les dates fournies → `{ "ok": true }`.
+- `PUT /api/planning/travail` `{ "plages": [ { "date", "debut", "fin", "libelle"? } ], "repos": [date], "inconnus": [date], "a_jour_jusqu_au": date }` → remplace travail, repos et jours inconnus sur les dates fournies → `{ "ok": true }`. Avec Notion configuré, la page « Emploi du temps » fait la même chose toutes les 10 min.
 - `GET /api/vacances` → `[ { id, debut, fin, libelle } ]` ; `POST /api/vacances` `{ debut, fin, libelle? }` ; `DELETE /api/vacances/:id`.
 - `POST /api/evenements` `{ titre, date, debut?, fin?, lieu?, toute_journee? }` → `Evenement` (source manuel). `DELETE /api/evenements/:id` (manuel seulement).
 - `POST /api/agenda/rafraichir` → relit les flux iCal de `MONMATIN_ICS_URLS` → `{ "ok": true, "evenements": n, "erreurs": [] }`. Le serveur le fait aussi toutes les 15 min. Sans URL configurée : `{ ok: true, evenements: 0, erreurs: ["aucun flux iCal configuré"] }`.
@@ -109,12 +111,22 @@ Le **bilan** est l'objet produit par l'agent de synthèse : format `agents/schem
 - `GET /api/validations[?statut=en_attente|repondues|toutes]` (défaut en_attente) → `Validation[]` (date la plus proche d'abord).
 - `POST /api/validations/:id` `{ "reponse": "oui"|"non" }` → `Validation`. On peut changer d'avis tant que les agents ne l'ont pas traitée.
 
+### Notes pour l'assistant
+- `GET /api/notes[?limite=30]` → `Note[]` (plus récentes d'abord, lues ou non). `POST /api/notes` `{ texte }` → `Note` (201). `DELETE /api/notes/:id` (non lue seulement).
+
+### Notion
+- `GET /api/notion` → `{ "configure": bool, "pages": { "objectifs", "emploi_du_temps", "memoire" }, "derniere": { ok, erreurs, objectifs, emploi_du_temps, le }|null }`.
+- `POST /api/notion/synchroniser` → lance la synchro tout de suite (sinon toutes les 10 min) → même objet que `derniere`.
+- Objectifs : une case à cocher = une tâche ; priorité tirée de la section (Critique / Important / S'en rappeler) ou de la couleur. Emploi du temps : lignes « Lundi 2 : 09:30 à 19:00 », « Mardi 1er décembre : repos », « Jeudi 3 au dimanche 6 décembre : inconnu », section vacances.
+
 ### Widget (Scriptable, iPhone)
 `GET /api/widget` → `{ "statut": "Au travail jusqu'à 12 h 30", "prochain": "Cours à 14 h", "a_valider": 3, "bilan_lu": false, "projets": [ { "titre", "avancement" } ] }`
 
 ### Agents 🔑
 - `GET /api/agents/etat` → `{ "taches": Tache[], "projets": Projet[], "idees": Idee[], "validations_repondues": Validation[], "parametres": {...} }`
 - `POST /api/agents/validations/traitees` `{ "ids": [..] }` → marque comme prises en compte (champ interne `traitee_le`).
+- `GET /api/agents/contexte[?maintenant=ISO]` → `{ "notes": Note[] (non lues), "memoire": [ { date, memoire, podcast } ] (14 derniers bilans), "taches", "planning": { a_jour_jusqu_au, jours (8) } }`. Utilisé par `matin/preparer.mjs`.
+- `POST /api/agents/notes/lues` `{ "ids": [..] }` → marque les notes comme lues par l'assistant.
 
 ## Données de démonstration
 

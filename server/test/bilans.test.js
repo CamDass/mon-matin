@@ -20,12 +20,15 @@ test('ingestion 🔑 : 401 sans jeton ou avec un mauvais jeton', async () => {
   assert.equal(r.statut, 401);
 });
 
-test('ingestion 🔑 : 503 si le jeton agents n\'est pas configuré', async () => {
+test('ingestion 🔑 : sans jeton dans l’environnement, le jeton généré est exigé', async () => {
   const sans = await demarrerApp({ jetonAgents: '' });
   try {
-    const r = await sans.post('/api/bilans', EXEMPLE, { enTetes: { Authorization: 'Bearer x' } });
-    assert.equal(r.statut, 503);
-    assert.equal(r.corps.erreur, 'jeton agents non configuré');
+    let r = await sans.post('/api/bilans', EXEMPLE, { enTetes: { Authorization: 'Bearer x' } });
+    assert.equal(r.statut, 401);
+    const genere = sans.app.reglages.jetonAgents();
+    assert.match(genere, /^[0-9a-f]{64}$/);
+    r = await sans.post('/api/bilans', EXEMPLE, { enTetes: { Authorization: `Bearer ${genere}` } });
+    assert.equal(r.statut, 200);
   } finally {
     await sans.fermer();
   }

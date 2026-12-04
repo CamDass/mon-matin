@@ -69,7 +69,7 @@ transaction(db, () => {
 
   const evt = db.prepare(`INSERT INTO evenements (id, titre, date, debut, fin, toute_journee, lieu, source)
     VALUES (?, ?, ?, ?, ?, ?, ?, 'manuel')`);
-  evt.run(nouvelId('evt'), 'Rendez-vous chez le dentiste (exemple)', j(0), '19:00', '20:00', 0, 'Cabinet fictif, Lille');
+  evt.run(nouvelId('evt'), 'Rendez-vous chez le dentiste (exemple)', j(0), '19:00', '20:00', 0, 'Cabinet fictif, Paris');
   evt.run(nouvelId('evt'), "Anniversaire d'un ami (exemple)", j(3), null, null, 1, null);
 
   db.prepare('INSERT INTO vacances (id, debut, fin, libelle) VALUES (?, ?, ?, ?)')
@@ -149,7 +149,7 @@ function journeeCourte(jp) {
   return t || 'ni cours ni travail';
 }
 
-const SOURCE_METEO = [{ titre: 'Météo-France, Lille (exemple)', url: 'https://meteofrance.com/' }];
+const SOURCE_METEO = [{ titre: 'Météo-France, Paris (exemple)', url: 'https://meteofrance.com/' }];
 
 function actualites(date) {
   const src = (slug) => [{ titre: 'Source fictive (exemple)', url: `https://example.org/actu/${slug}` }];
@@ -239,7 +239,7 @@ function bilanDuJour(date, jp, jpDemain, { genereA, avecValidations }) {
     avecValidations
       ? `D'abord, ${D.enLettres(nbValider)} éléments t'attendent dans l'appli : un colis attendu ${D.dateEnLettres(dColis)}, un rendez-vous possible ${D.dateEnLettres(dRdv)} à dix heures trente, et une facture à régler avant le ${D.dateEnLettres(dFacture)}. Aucune notification n'a pu partir, c'est pour ça que je t'en parle en premier.`
       : 'D\'abord, un seul élément à valider : rendre les livres de la bibliothèque demain. La notification est déjà partie.',
-    `Météo à Lille : ${enLettresDegres(meteo.min_c)} au réveil, ${enLettresDegres(meteo.max_c)} l'après-midi. ${meteo.pluie.replace('10 h', 'dix heures')}. ${meteo.conseil}.`,
+    `Météo à Paris : ${enLettresDegres(meteo.min_c)} au réveil, ${enLettresDegres(meteo.max_c)} l'après-midi. ${meteo.pluie.replace('10 h', 'dix heures')}. ${meteo.conseil}.`,
     `Ta journée : ${journeeEnLettres(jp)}.${jp.evenements.length ? ` Dans l'agenda : ${jp.evenements.map((e) => (e.debut ? `${e.titre.replace(' (exemple)', '')} à ${D.heureEnLettres(e.debut)}` : e.titre.replace(' (exemple)', ''))).join(', ')}.` : ''} Demain, ${D.JOURS[D.jourSemaine(jpDemain.date)]} : ${journeeEnLettres(jpDemain)}.`,
     `Côté objectifs : ${creneauMidi ? `entre ${D.heureEnLettres(creneauMidi.debut)} et ${D.heureEnLettres(creneauMidi.fin)}, cherche le chargeur, cinq minutes suffisent. ` : ''}${creneauSoir ? `À ${D.heureEnLettres(creneauSoir.debut)}, quarante-cinq minutes de portfolio sur la page à propos : c'est le projet critique, il est à quarante pour cent.` : 'Pas de grand créneau aujourd\'hui : garde le portfolio pour demain.'}`,
     'Dans l\'actualité, toujours fictive : un sommet imaginaire sur l\'eau aboutit à un accord de partage des données, on en parlait il y a quatre jours. En France, une nouvelle ligne de bus régionale est annoncée pour le printemps. En informatique, un langage inventé sort sa version deux.',
@@ -251,7 +251,7 @@ function bilanDuJour(date, jp, jpDemain, { genereA, avecValidations }) {
 
   const md = [
     capture.demandee ? `**Planning de travail à jour jusqu'au ${D.libelleDate(aJour)}** : envoie ta capture dans la conversation, ou dépose-la dans la page Notion Emploi du temps.` : null,
-    `**Météo Lille** : ${meteo.min_c} à ${meteo.max_c} °C, ${meteo.pluie.toLocaleLowerCase('fr')}, vent ${meteo.vent.split(',')[1]?.trim() ?? ''}. ${meteo.conseil}.`,
+    `**Météo Paris** : ${meteo.min_c} à ${meteo.max_c} °C, ${meteo.pluie.toLocaleLowerCase('fr')}, vent ${meteo.vent.split(',')[1]?.trim() ?? ''}. ${meteo.conseil}.`,
     `**Aujourd'hui** : ${journeeCourte(jp)}.\n**Demain** : ${journeeCourte(jpDemain)}.`,
     '**Critique** : Portfolio, page « À propos »' + (creneauSoir ? `, ${creneauSoir.debut.replace(':', 'h')}` : '') + '\n**Critique** : Chercher un chargeur, 5 min\n**Important** : Appeler l\'administration (exemple), 20 min',
     avecValidations ? '**Mot du jour** : alacrité\nVivacité joyeuse et entraînante.\n*Exemple fictif.*' : '**Mot du jour** : sérendipité\n*Exemple fictif.*',
@@ -266,7 +266,7 @@ function bilanDuJour(date, jp, jpDemain, { genereA, avecValidations }) {
     demo: true,
     inbox_appliquee: [],
     meteo: {
-      ville: 'Lille', verifie: false, min_c: meteo.min_c, max_c: meteo.max_c, conditions: meteo.conditions, pluie: meteo.pluie,
+      ville: 'Paris', verifie: false, min_c: meteo.min_c, max_c: meteo.max_c, conditions: meteo.conditions, pluie: meteo.pluie,
       vent: meteo.vent, vigilances: 'Aucune vigilance (exemple)', tendance_demain: meteo.tendance, conseil: meteo.conseil, sources: SOURCE_METEO,
     },
     planning: {
@@ -306,7 +306,7 @@ function bilanDuJour(date, jp, jpDemain, { genereA, avecValidations }) {
     dates_detectees: avecValidations
       ? [
         { id: 'date-colis', titre: "Livraison d'un colis (exemple)", date: dColis, categorie: 'colis', source: { type: 'gmail', ref: 'msg-exemple-001', expediteur: 'Transporteur (exemple)' }, doute: 'sur', interet_agenda: 'non', raison: 'Livraison en point relais, pas d\'heure fixe.' },
-        { id: 'date-concert', titre: 'Concert (exemple)', date: dConcert, heure: '20:00', heure_fin: '23:00', lieu: 'Lille', categorie: 'concert', source: { type: 'gmail', ref: 'msg-exemple-002', expediteur: 'Billetterie (exemple)' }, doute: 'sur', interet_agenda: 'oui' },
+        { id: 'date-concert', titre: 'Concert (exemple)', date: dConcert, heure: '20:00', heure_fin: '23:00', lieu: 'Paris', categorie: 'concert', source: { type: 'gmail', ref: 'msg-exemple-002', expediteur: 'Billetterie (exemple)' }, doute: 'sur', interet_agenda: 'oui' },
         { id: 'date-rdv', titre: 'Rendez-vous à confirmer (exemple)', date: dRdv, heure: '10:30', categorie: 'rendez_vous', source: { type: 'gmail', ref: 'msg-exemple-003' }, doute: 'incertain', interet_agenda: 'a_demander', raison: 'Le mail propose une date sans la confirmer.' },
         { id: 'date-facture', titre: 'Échéance de facture (exemple)', date: dFacture, categorie: 'facture', source: { type: 'gmail', ref: 'msg-exemple-004' }, doute: 'probable', interet_agenda: 'a_demander' },
       ]

@@ -2,18 +2,29 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { lireConfig } from '../src/config.js';
 import { creerApp } from '../src/app.js';
 
 export const JETON = 'jeton-de-test-0123456789';
+export const FAUX_CLAUDE = fileURLToPath(new URL('./faux-claude.mjs', import.meta.url));
+export const FAUX_LANCEUR = fileURLToPath(new URL('./faux-lanceur.mjs', import.meta.url));
 
-/** Démarre une application sur un port libre, base dans un dossier temporaire. */
-export async function demarrerApp(surcharges = {}) {
+/**
+ * Démarre une application sur un port libre, base dans un dossier temporaire.
+ * Par défaut : faux Claude Code, faux lanceur de bilan, ni synchro Notion ni planificateur
+ * (les tests qui les veulent les activent). `env` simule les variables d'environnement du serveur.
+ */
+export async function demarrerApp(surcharges = {}, env = {}) {
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'mon-matin-test-'));
-  const config = lireConfig({}, {
+  const config = lireConfig(env, {
     dossierDonnees: dossier,
     journal: false,
     rafraichissementIcs: false,
+    synchroNotion: false,
+    planificateurBilan: false,
+    claudeBin: [process.execPath, FAUX_CLAUDE],
+    lanceurBilan: [process.execPath, FAUX_LANCEUR],
     jetonAgents: JETON,
     ...surcharges,
   });

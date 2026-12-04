@@ -518,3 +518,102 @@ h1, h2, h3, h4, .entete h1, .onglet, button, .bouton, .acc-btn, .etiquette, .acc
 .acc-sec-titre, .acc-kind, .acc-tag, .acc-row-main b, .acc-pct, .acc-time, .acc-rel, .acc-tl-leg, .tnum,
 .frise .heures, .jour-nav-libelle strong, .segments button, .depliable-titre, .jour-nom { font-family: var(--police-titre); }
 .entete h1 { letter-spacing: -.02em; }
+
+/* Note pour Kron (Accueil) et tâches venues de Notion */
+.acc-note .acc-actions { margin-top: 10px; justify-content: flex-end; }
+.acc-note-texte {
+  width: 100%; min-height: 64px; resize: vertical; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--ligne); background: var(--fond); color: var(--texte);
+  font: 16px/1.4 var(--police-texte);
+}
+.acc-note-texte:focus { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; }
+.origine-notion { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 5px; color: var(--discret); border: 1px solid var(--ligne); font-family: var(--police-titre); }
+
+/* =========================================================
+   Réglages, écran d'arrivée, bouton (i)
+   ========================================================= */
+.entete { position: relative; }
+.entete h1 { padding-right: 52px; }
+.btn-reglages {
+  position: absolute; right: -10px; top: calc(env(safe-area-inset-top) + 8px); width: 48px; height: 48px;
+  display: grid; place-items: center; color: var(--discret); border-radius: 12px; text-decoration: none;
+}
+.btn-reglages[aria-current="page"] { color: var(--accent); }
+body.plein-ecran .entete, body.plein-ecran .onglets { display: none; }
+body.plein-ecran .appli { padding-top: env(safe-area-inset-top); padding-bottom: calc(env(safe-area-inset-bottom) + 32px); }
+body.plein-ecran .toasts { bottom: calc(env(safe-area-inset-bottom) + 10px); }
+
+/* Bouton (i) et encadré d'aide */
+.ins-champ { display: grid; gap: 6px; margin-bottom: 14px; min-width: 0; }
+.ins-champ-ligne { display: flex; align-items: center; gap: 2px; min-height: 44px; margin: -6px 0 -6px; }
+.ins-libelle { font-weight: 600; font-family: var(--police-titre); font-size: .95rem; min-width: 0; }
+.ins-libelle .facultatif { color: var(--discret); font-weight: 400; }
+.btn-info { background: transparent; padding: 0; min-width: 44px; min-height: 44px; color: var(--accent); border-radius: 50%; }
+.btn-info-rond {
+  display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid currentColor;
+  font: italic 700 14px/1 Georgia, 'Times New Roman', serif;
+}
+.btn-info[aria-expanded="true"] .btn-info-rond { background: var(--accent); color: var(--accent-texte); }
+.aide-boite { background: var(--accent-fond); border-radius: 12px; padding: 10px 12px; font-size: .92rem; line-height: 1.5; }
+.aide-boite > :last-child { margin-bottom: 0; }
+.aide-boite ol { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 4px; }
+.aide-boite code, .ins-code code, .ins-intro code { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-size: .88em; background: color-mix(in srgb, var(--fond) 70%, transparent); border-radius: 5px; padding: 1px 5px; overflow-wrap: anywhere; }
+.ins-zone { min-height: 160px; line-height: 1.5; }
+.ins-secret { display: flex; gap: 8px; align-items: stretch; }
+.ins-secret input { flex: 1; min-width: 0; }
+.ins-afficher { flex-shrink: 0; }
+
+.ins-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 12px; }
+.ins-actions > * { flex: 1 1 auto; }
+.ins-msg-zone:empty { display: none; }
+.ins-msg { margin: 0 0 10px; padding: 9px 12px; border-radius: 10px; font-size: .92rem; background: var(--rappel-fond); }
+.ins-msg.erreur { background: var(--critique-fond); color: var(--critique); }
+.ins-msg.ok { background: var(--ok-fond); color: var(--ok); }
+.ins-etat { background: var(--fond); border: 1px solid var(--ligne); border-radius: 12px; padding: 12px; margin-bottom: 12px; display: grid; gap: 8px; }
+.ins-etat > p { margin: 0; }
+.ins-etat.ok { border-color: color-mix(in srgb, var(--ok) 40%, var(--ligne)); }
+.ins-etat.attention { border-color: color-mix(in srgb, var(--important) 50%, var(--ligne)); }
+.ins-code { display: flex; gap: 8px; align-items: center; justify-content: space-between; background: var(--fond); border: 1px solid var(--ligne); border-radius: 10px; padding: 6px 6px 6px 12px; margin: 6px 0; }
+.ins-code code { background: transparent; padding: 0; font-size: .85rem; min-width: 0; }
+.ins-code button { flex-shrink: 0; }
+.ins-etapes { list-style: decimal; margin: 0 0 8px; padding-left: 22px; display: grid; gap: 14px; }
+.ins-etapes li > .bouton { display: flex; margin-bottom: 6px; }
+.ins-etapes .meta { display: block; }
+.ins-autre { margin-top: 8px; }
+.ins-pages { list-style: none; margin: 0; padding: 0; }
+.ins-pages li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; min-height: 44px; border-top: 1px solid var(--ligne); flex-wrap: wrap; }
+.ins-pages a { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; min-height: 44px; }
+.ins-page-titre { font-weight: 600; }
+.ins-choix { border: 1px solid var(--ligne); border-radius: 12px; padding: 12px; margin: 12px 0 0; min-width: 0; }
+.ins-choix legend { font-weight: 700; padding: 0 6px; font-family: var(--police-titre); }
+.ins-radio { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 2px; cursor: pointer; border-top: 1px solid var(--ligne); }
+.ins-radio input { width: 22px; height: 22px; min-height: 0; flex-shrink: 0; accent-color: var(--accent); }
+.ins-radio span { min-width: 0; overflow-wrap: anywhere; }
+.ins-choix .ins-actions { margin-top: 12px; }
+
+/* Écran d'arrivée */
+.ins { padding: 16px 0 8px; }
+.ins-haut { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; margin-bottom: 8px; }
+.ins-indicateur { display: grid; gap: 6px; justify-items: end; margin-left: auto; }
+.ins-etape { margin: 0; font-size: .85rem; font-weight: 600; color: var(--discret); font-variant-numeric: tabular-nums; }
+.ins-points { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
+.ins-points li { width: 28px; height: 5px; border-radius: 3px; background: var(--ligne); }
+.ins-points li.fait { background: var(--accent); }
+.ins-points li.actuel { background: var(--texte); }
+.ins-titre { font-size: 1.7rem; letter-spacing: -.02em; margin: 8px 0 8px; }
+.ins-titre:focus { outline: none; }
+.ins-intro { color: var(--discret); margin: 0 0 18px; }
+.ins-recap { list-style: none; margin: 8px 0 18px; padding: 0; display: grid; gap: 10px; }
+.ins-recap li { display: flex; align-items: baseline; gap: 10px; }
+.ins-recap .etiquette { flex-shrink: 0; min-width: 62px; text-align: center; }
+
+/* Réglages */
+.ins-reglages { display: grid; gap: 4px; }
+.ins-section h3 { font-size: 1.1rem; margin-bottom: 10px; }
+.ins-sep { border: 0; border-top: 1px solid var(--ligne); margin: 14px 0; }
+.ins-suivi-statut { margin: 0 0 4px; font-weight: 600; }
+.ins-suivi-statut:empty { display: none; }
+.ins-suivi-statut.erreur { color: var(--critique); }
+.ins-journal { margin: 0; max-height: 240px; overflow: auto; background: var(--fond); border: 1px solid var(--ligne); border-radius: 10px; padding: 10px; font: 12px/1.45 ui-monospace, 'SF Mono', Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ins-section .case { margin-bottom: 8px; }
+.ins-section .ins-champ input[type="time"] { max-width: 180px; }

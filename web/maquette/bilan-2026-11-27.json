@@ -5,7 +5,7 @@
   "genere_le": "2026-11-27T06:34:00+01:00",
   "demo": true,
   "meteo": {
-    "ville": "Lille",
+    "ville": "Paris",
     "verifie": true,
     "min_c": 4,
     "max_c": 9,
@@ -17,7 +17,7 @@
     "conseil": "Manteau, écharpe, parapluie compact le matin",
     "sources": [
       {
-        "titre": "Météo-France, Lille (exemple)",
+        "titre": "Météo-France, Paris (exemple)",
         "url": "https://meteofrance.com/"
       }
     ]
@@ -185,11 +185,11 @@
     "philosophie": "Texte de démonstration : commencer petit, mais commencer aujourd’hui."
   },
   "podcast": {
-    "texte": "Bonjour, nous sommes le vendredi vingt-sept novembre. Ceci est un bilan de démonstration, avec des données fictives.\n\nD'abord, trois éléments t'attendent dans l'appli : un colis lundi, un rendez-vous à confirmer mercredi, et une facture avant jeudi.\n\nMétéo à Lille : quatre degrés au réveil, neuf l'après-midi, averses faibles jusqu'à dix heures. Prends le parapluie.\n\nTa journée : travail de neuf heures trente à midi trente, puis cours de quatorze heures à dix-huit heures. Ce soir, repas avec des amis à dix-neuf heures trente.\n\nObjectifs : chercher un chargeur, cinq minutes. Et quarante-cinq minutes de portfolio sur la page à propos, avant dimanche.\n\nTon planning de travail s'arrête demain : envoie la capture des prochains jours.\n\nCôté actualité, trois sujets, dont un qu'on suit depuis la semaine dernière.\n\nBonne journée.",
+    "texte": "Bonjour, nous sommes le vendredi vingt-sept novembre. Ceci est un bilan de démonstration, avec des données fictives.\n\nD'abord, trois éléments t'attendent dans l'appli : un colis lundi, un rendez-vous à confirmer mercredi, et une facture avant jeudi.\n\nMétéo à Paris : quatre degrés au réveil, neuf l'après-midi, averses faibles jusqu'à dix heures. Prends le parapluie.\n\nTa journée : travail de neuf heures trente à midi trente, puis cours de quatorze heures à dix-huit heures. Ce soir, repas avec des amis à dix-neuf heures trente.\n\nObjectifs : chercher un chargeur, cinq minutes. Et quarante-cinq minutes de portfolio sur la page à propos, avant dimanche.\n\nTon planning de travail s'arrête demain : envoie la capture des prochains jours.\n\nCôté actualité, trois sujets, dont un qu'on suit depuis la semaine dernière.\n\nBonne journée.",
     "mots": 130
   },
   "bilan_rapide": {
-    "markdown": "**Planning de travail à jour jusqu’au samedi 28 novembre** : envoie ta capture.\n\n**Météo Lille** : 4 à 9 °C, averses jusqu’à 10 h. Manteau + parapluie.\n\n**Aujourd’hui** : travail 9h30-12h30, cours 14h-18h, repas 19h30.\n\n**Critique** : Chercher un chargeur, 5 min\n**Critique** : Portfolio, page « À propos », 45 min\n\n**Mot du jour** : alacrité\n*Exemple fictif.*",
+    "markdown": "**Planning de travail à jour jusqu’au samedi 28 novembre** : envoie ta capture.\n\n**Météo Paris** : 4 à 9 °C, averses jusqu’à 10 h. Manteau + parapluie.\n\n**Aujourd’hui** : travail 9h30-12h30, cours 14h-18h, repas 19h30.\n\n**Critique** : Chercher un chargeur, 5 min\n**Critique** : Portfolio, page « À propos », 45 min\n\n**Mot du jour** : alacrité\n*Exemple fictif.*",
     "sources": [
       {
         "titre": "Météo-France (exemple)",

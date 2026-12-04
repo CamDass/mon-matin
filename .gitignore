@@ -11,3 +11,15 @@ node_modules/
 
 # Valeurs personnelles des agents (URL Notion, lien Too Good To Go)
 agents/config.local.json
+agents/*.local.md
+
+# Essais audio et références vocales (gros fichiers, voix perso)
+voix/essais/
+voix/texte-*.txt
+*.wav
+*.m4a
+*.mp3
+!voix/reference.wav
+
+# Réglages locaux de l’éditeur
+.claude/

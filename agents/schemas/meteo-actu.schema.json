@@ -11,7 +11,7 @@
       "type": "object",
       "required": ["ville", "verifie", "conseil", "sources"],
       "properties": {
-        "ville": { "const": "Lille" },
+        "ville": { "type": "string", "minLength": 1 },
         "verifie": { "type": "boolean" },
         "min_c": { "type": "number" },
         "max_c": { "type": "number" },

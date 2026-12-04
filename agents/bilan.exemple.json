@@ -7,7 +7,7 @@
   "prive": { "email_retour": "moi@example.org" },
   "inbox_appliquee": [],
   "meteo": {
-    "ville": "Lille",
+    "ville": "Paris",
     "verifie": true,
     "min_c": 4,
     "max_c": 9,
@@ -17,7 +17,7 @@
     "vigilances": "Aucune vigilance pour le Nord",
     "tendance_demain": "Plus sec, 3 à 8 °C",
     "conseil": "Manteau, écharpe, parapluie compact le matin",
-    "sources": [{ "titre": "Météo-France, Lille (exemple)", "url": "https://meteofrance.com/" }]
+    "sources": [{ "titre": "Météo-France, Paris (exemple)", "url": "https://meteofrance.com/" }]
   },
   "planning": {
     "a_jour_jusqu_au": "2026-11-18",
@@ -49,7 +49,7 @@
       }
     ],
     "recommandations": [
-      { "ref_id": "projet-portfolio", "type": "projet", "action": "Rédiger la page « À propos » (jalon 3)", "format": "creneau_court", "creneau": { "date": "2026-11-17", "debut": "18:30", "fin": "19:15" } },
+      { "ref_id": "projet-site-perso", "type": "projet", "action": "Rédiger la page « À propos » (jalon 3)", "format": "creneau_court", "creneau": { "date": "2026-11-17", "debut": "18:30", "fin": "19:15" } },
       { "ref_id": "tache-appel-administration", "type": "tache", "action": "Appeler, numéro dans la tâche", "format": "creneau_court", "creneau": { "date": "2026-11-17", "debut": "12:45", "fin": "13:15" } },
       { "ref_id": "tache-lettre-motivation", "type": "tache", "action": "Plan de la lettre en 10 minutes", "format": "micro_action", "creneau": { "date": "2026-11-17", "debut": "13:20", "fin": "13:30" }, "report": { "date": "2026-11-21", "raison": "Samedi sans cours : rédaction complète en une heure." } }
     ],
@@ -63,8 +63,8 @@
   ],
   "projets": [
     {
-      "id": "projet-portfolio",
-      "titre": "Portfolio (exemple)",
+      "id": "projet-site-perso",
+      "titre": "Site personnel (exemple)",
       "priorite": "critique",
       "statut": "en_cours",
       "avancement": 40,
@@ -111,7 +111,7 @@
       "date": "2026-12-05",
       "heure": "20:00",
       "heure_fin": "23:00",
-      "lieu": "Lille",
+      "lieu": "Paris",
       "categorie": "concert",
       "source": { "type": "gmail", "ref": "msg-exemple-002", "expediteur": "Billetterie (exemple)" },
       "doute": "sur",
@@ -162,11 +162,11 @@
     "philosophie": "Texte de démonstration : un pas décidé à l'avance vaut mieux qu'un grand projet repoussé."
   },
   "podcast": {
-    "texte": "Bonjour, nous sommes le mardi dix-sept novembre deux mille vingt-six. Ceci est un podcast de démonstration, avec des données fictives.\n\nD'abord, trois éléments sont à valider dans l'appli : un colis attendu jeudi, un rendez-vous possible lundi vingt-quatre, et une facture avant le vingt-cinq.\n\nMétéo à Lille : quatre degrés au réveil, neuf l'après-midi, averses faibles jusqu'à dix heures.\n\nTa journée : travail de neuf heures trente à douze heures trente, puis cours de quatorze heures à dix-huit heures. Demain, mercredi, cours de neuf heures à dix-huit heures, pas de travail.\n\nObjectifs : à douze heures quarante-cinq, l'appel prévu, vingt minutes. À dix-huit heures trente, quarante-cinq minutes de portfolio sur la page à propos.\n\nTon planning de travail s'arrête demain : envoie la capture des prochains jours.\n\nBonne journée.",
+    "texte": "Mardi dix-sept novembre deux mille vingt-six. Ceci est un podcast de démonstration, avec des données fictives.\n\nD'abord, trois éléments sont à valider dans l'appli : un colis attendu jeudi, un rendez-vous possible lundi vingt-quatre, et une facture avant le vingt-cinq.\n\nMétéo à Paris : quatre degrés au réveil, neuf l'après-midi, averses faibles jusqu'à dix heures.\n\nTa journée : travail de neuf heures trente à douze heures trente, puis cours de quatorze heures à dix-huit heures. Demain, mercredi, cours de neuf heures à dix-huit heures, pas de travail.\n\nObjectifs : à douze heures quarante-cinq, l'appel prévu, vingt minutes. À dix-huit heures trente, quarante-cinq minutes de portfolio sur la page à propos.\n\nTon planning de travail s'arrête demain : envoie la capture des prochains jours.\n\nBonne journée.",
     "mots": 120
   },
   "bilan_rapide": {
-    "markdown": "**Planning de travail à jour jusqu'au mercredi 18 novembre** : envoie ta capture dans la conversation, ou dépose-la dans la page Notion Emploi du temps.\n\n**Météo Lille** : 4 à 9 °C, averses jusqu'à 10 h, vent 20 km/h. Manteau + parapluie.\n\n**Aujourd'hui** : travail 9h30-12h30, cours 14h-18h.\n**Demain** : cours 9h-18h, repos au travail.\n\n**Panier Too Good To Go** : vérifie dans l'app s'il en reste et le créneau de retrait.\n\n**Critique** : Portfolio, page « À propos », 18h30-19h15\n**Critique** : Chercher un chargeur, 5 min\n**Important** : Appeler l'administration, 12h45-13h15\n**Important** : Lettre de motivation, plan 13h20-13h30, rédaction samedi\n\n**Mot du jour** : procrastination\nTendance à remettre au lendemain.\n*Exemple fictif.*",
+    "markdown": "**Planning de travail à jour jusqu'au mercredi 18 novembre** : envoie ta capture dans la conversation, ou dépose-la dans la page Notion Emploi du temps.\n\n**Météo Paris** : 4 à 9 °C, averses jusqu'à 10 h, vent 20 km/h. Manteau + parapluie.\n\n**Aujourd'hui** : travail 9h30-12h30, cours 14h-18h.\n**Demain** : cours 9h-18h, repos au travail.\n\n**Panier Too Good To Go** : vérifie dans l'app s'il en reste et le créneau de retrait.\n\n**Critique** : Portfolio, page « À propos », 18h30-19h15\n**Critique** : Chercher un chargeur, 5 min\n**Important** : Appeler l'administration, 12h45-13h15\n**Important** : Lettre de motivation, plan 13h20-13h30, rédaction samedi\n\n**Mot du jour** : procrastination\nTendance à remettre au lendemain.\n*Exemple fictif.*",
     "sources": [{ "titre": "Météo-France (exemple)", "url": "https://meteofrance.com/" }]
   },
   "notifications": { "envoyees": [], "non_envoyees": ["rappel-colis-1119", "rappel-rdv-1124", "rappel-facture-1125"] },

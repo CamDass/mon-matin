@@ -1,0 +1,5 @@
+{
+  "_comment": "Corrections de prononciation appliquées au texte avant la synthèse vocale : « mot écrit » → « comment le dire ». Mots entiers, sans tenir compte des majuscules. voix/prononciation.json (réglage de la voix) s'applique ensuite.",
+  "home lab": "home labe",
+  "homelab": "home labe"
+}

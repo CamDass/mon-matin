@@ -8,12 +8,17 @@ Conteneur LXC « mon-matin » (Debian, Proxmox)
    tailscale serve ──► Node.js 24 (127.0.0.1:3080), aucune dépendance npm
                          ├─ /api/*     API JSON (docs/API.md)
                          ├─ /*         appli web (web/), PWA sans étape de build
-                         ├─ /audio/*   podcasts audio (futur : Voice Studio)
+                         ├─ /audio/*   podcasts audio (m4a)
                          └─ SQLite     /var/lib/mon-matin/mon-matin.db (NVMe)
                                        archives, audio, sauvegardes → HDD 4 To (lien)
-   Google Agenda ──(iCal secret, toutes les 15 min)──► événements
-   Agents (routine Claude aujourd'hui, Claude Code dans le conteneur demain)
-        └─ POST /api/bilans (jeton) ; GET /api/agents/etat (réponses, tâches, projets)
+   Google Agenda ──(iCal secret, 15 min)──► événements
+   Notion ◄──(API, 10 min)──► tâches (page Objectifs, coches dans les deux sens)
+                              travail, repos, vacances (page Emploi du temps, lecture)
+   mon-matin-bilan.timer (4 h 30) → matin/lancer.sh
+        1. preparer.mjs   appli + Notion + Open-Meteo + notes → travail/entrees/
+        2. claude -p      agents (meteo-actu, objectifs, planning, mot-du-jour, synthese = l'assistant)
+        3. publier.mjs    POST /api/bilans (jeton), notes lues, validations traitées
+        4. voix.mjs ──────► Voice Studio (autre VM, processeur) → audio/AAAA-MM-JJ.m4a
 ```
 
 ## Filières (onglets de l'appli)
@@ -30,13 +35,20 @@ Conteneur LXC « mon-matin » (Debian, Proxmox)
 
 - **Un seul service Node sans dépendance** : `git pull` suffit, rien à compiler, rien à mettre à jour côté npm. `node:sqlite` est intégré à Node depuis la 22.
 - **Tailscale fait l'authentification** (seuls tes appareils atteignent l'adresse) ; option `MONMATIN_LOGINS` pour n'accepter que ton compte. Pas de mot de passe dans l'appli. Le chiffrement côté client de la version FTP n'est plus utile ici.
-- **Google Agenda en lecture par iCal secret** : aucune autorisation OAuth à gérer. L'écriture directe viendra avec les agents.
-- **Mémoire** : toute l'histoire dans SQLite + fichiers JSON sur le HDD. Recommandation : les agents reçoivent un résumé des 14 derniers jours et cherchent dans l'archive quand un sujet revient. Notion reste la mémoire de la routine actuelle tant qu'elle tourne.
+- **Google Agenda en lecture par iCal secret** : aucune autorisation OAuth à gérer. L'ajout d'un événement passe par un lien pré-rempli dans « À valider ».
+- **Mémoire** : toute l'histoire dans SQLite + fichiers JSON sur le HDD (voir plus bas).
+- **Notion reste ta source** pour les objectifs et l'emploi du temps : tu continues d'écrire là-bas, l'appli recopie.
+
+## L'assistant et sa mémoire
+
+- La personnalité est dans `agents/kron.md` (dépôt, sans donnée personnelle) ; ce qu'il sait de toi est dans `/etc/mon-matin/kron-contexte.md` (hors dépôt).
+- Chaque bilan contient une entrée `memoire` ; le bilan suivant relit les 14 dernières. La page Notion « Mémoire » n'est lue que tant que l'appli n'a encore aucun bilan.
+- Les notes laissées depuis l'Accueil (« j'étais à la salle ») sont lues au bilan suivant, puis marquées lues.
+- Les agents n'écrivent rien dehors : ni Notion, ni mail, ni agenda. Seule l'appli coche les cases Notion, quand tu coches dans l'appli.
 
 ## Étapes suivantes
 
-1. V1 avec données fictives (ce dépôt) → tests sur l'iPhone.
-2. Brancher la routine actuelle : elle dépose son bilan sur `POST /api/bilans` (il faut que la routine puisse joindre le conteneur : soit Claude Code installé **dans** le conteneur et lancé par un minuteur systemd, soit un nœud Tailscale éphémère pour la routine cloud).
-3. Scrapers (Outlook, emploi du temps de cours, planning de travail) → alimentent `PUT /api/planning/travail` et les agents.
-4. Podcast audio (Voice Studio) → fichier dans `audio/AAAA-MM-JJ.mp3`, lu par l'appli.
-5. Widgets iPhone avec l'appli Scriptable sur `GET /api/widget` ; statistiques du homelab dans un conteneur séparé.
+1. Régler la voix de l'assistant (`voix/preset.json`).
+2. Mails dans le bilan (lecture Gmail depuis le conteneur).
+3. Scrapers (Outlook, emploi du temps de cours).
+4. Widget iPhone (Scriptable, `GET /api/widget`) ; statistiques du homelab dans un conteneur séparé.

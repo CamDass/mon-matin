@@ -1,9 +1,9 @@
 // /api/planning, /api/planning/travail, /api/vacances, /api/evenements, /api/agenda/rafraichir
-import { ecrireParametre, nouvelId, transaction } from '../db.js';
+import { nouvelId } from '../db.js';
 import { dateLocale, enMinutes, estDate } from '../dates.js';
 import { ErreurHttp, reponse } from '../router.js';
 import * as v from '../valider.js';
-import { calculerJours, evenementSortie } from '../planning.js';
+import { calculerJours, enregistrerTravail, evenementSortie } from '../planning.js';
 import { listerVacances } from '../modeles.js';
 
 const err = (m) => new ErreurHttp(400, m);
@@ -40,22 +40,15 @@ export function enregistrer(r) {
       return { date, debut, fin, libelle };
     });
     const repos = [...new Set(reposBruts.map((d, i) => v.date(d, `repos[${i}]`, { requis: true })))];
+    const inconnusBruts = corps.inconnus ?? [];
+    if (!Array.isArray(inconnusBruts) || inconnusBruts.length > 400) throw err('« inconnus » doit être une liste de dates');
+    const inconnus = [...new Set(inconnusBruts.map((d, i) => v.date(d, `inconnus[${i}]`, { requis: true })))];
     const datesPlages = new Set(plages.map((p) => p.date));
     for (const d of repos) {
       if (datesPlages.has(d)) throw err(`le ${d} ne peut pas être à la fois un jour de repos et un jour travaillé`);
     }
 
-    transaction(db, () => {
-      const dates = new Set([...datesPlages, ...repos]);
-      const supprPlages = db.prepare('DELETE FROM travail_plages WHERE date = ?');
-      const supprRepos = db.prepare('DELETE FROM travail_repos WHERE date = ?');
-      for (const d of dates) { supprPlages.run(d); supprRepos.run(d); }
-      const ins = db.prepare('INSERT INTO travail_plages (date, debut, fin, libelle) VALUES (?, ?, ?, ?)');
-      for (const p of plages) ins.run(p.date, p.debut, p.fin, p.libelle);
-      const insRepos = db.prepare('INSERT INTO travail_repos (date) VALUES (?)');
-      for (const d of repos) insRepos.run(d);
-      ecrireParametre(db, 'travail_a_jour_jusqu_au', aJour);
-    });
+    enregistrerTravail(db, { plages, repos, inconnus, aJour });
     return { ok: true };
   });
 

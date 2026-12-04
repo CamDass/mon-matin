@@ -181,6 +181,39 @@ export async function afficher(ctx) {
     );
   }
 
+  // Note pour l'assistant : une phrase de contexte (« j'étais à la salle »), lue au prochain bilan.
+  function noteKron() {
+    const zone = h('textarea', {
+      class: 'acc-note-texte', rows: 2, maxlength: 2000, name: 'note', 'aria-label': 'Note pour l’assistant',
+      placeholder: "J'étais à la salle, j'ai fini le setup mail, j'étais en retard…", enterkeyhint: 'send',
+    });
+    const n = d.notes_en_attente || 0;
+    const etat = h('span', { class: 'tnum' }, n ? `${n} en attente` : '');
+    const envoyer = async (e) => {
+      e.preventDefault();
+      const texte = zone.value.trim();
+      if (!texte) return zone.focus();
+      bouton.disabled = true;
+      try {
+        await api.post('/notes', { texte });
+        zone.value = '';
+        d.notes_en_attente = (d.notes_en_attente || 0) + 1;
+        etat.textContent = `${d.notes_en_attente} en attente`;
+        toast('Noté. L’assistant en parlera au prochain bilan.');
+      } catch (err) {
+        toast(err.message || 'Note non envoyée', { type: 'erreur' });
+      } finally {
+        bouton.disabled = false;
+      }
+    };
+    const bouton = h('button', { type: 'submit', class: 'acc-btn primaire' }, 'Envoyer');
+    return h('form', { class: 'acc-blk acc-note', onsubmit: envoyer },
+      h('p', { class: 'acc-label' }, 'Note pour l’assistant', etat),
+      zone,
+      h('div', { class: 'acc-actions' }, bouton),
+    );
+  }
+
   function rendre() {
     if (!ctx.actif()) return;
     ctx.titre('Ta journée');
@@ -191,6 +224,7 @@ export async function afficher(ctx) {
         carteMaintenant(),
         carteBilan(),
         ligneMeteo(),
+        noteKron(),
         prochainement(),
         priorites(),
       ),

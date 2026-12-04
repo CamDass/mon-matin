@@ -21,7 +21,7 @@ const ICS = [
   'DTSTART;TZID=Europe/Paris:20261127T190000',
   'DTEND;TZID=Europe/Paris:20261127T200000',
   'SUMMARY:Dentiste\\, contrôle',
-  'LOCATION:Cabinet fictif\\; Lille',
+  'LOCATION:Cabinet fictif\\; Paris',
   'BEGIN:VALARM',
   'TRIGGER:-PT15M',
   'SUMMARY:Alarme à ignorer',
@@ -74,7 +74,7 @@ test('analyse : VEVENT, TZID, UTC, date seule, lignes repliées, échappements',
   const evs = analyserIcs(ICS);
   assert.equal(evs.length, 7);
   assert.equal(evs[0].titre, 'Dentiste, contrôle');
-  assert.equal(evs[0].lieu, 'Cabinet fictif; Lille');
+  assert.equal(evs[0].lieu, 'Cabinet fictif; Paris');
   assert.equal(evs[1].titre, 'Réunion en UTC');
 });
 

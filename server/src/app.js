@@ -8,11 +8,19 @@ import { lireMaintenant } from './dates.js';
 import { ErreurHttp, lireCorpsJson, Routeur } from './router.js';
 import { resoudreChemin, servirFichier } from './statique.js';
 import { rafraichirAgenda } from './agenda.js';
+import { clientNotion } from './notion.js';
+import { pousserTaches, synchroniserNotion } from './synchro-notion.js';
 import * as accueil from './routes/accueil.js';
 import * as bilans from './routes/bilans.js';
 import * as projets from './routes/projets.js';
 import * as planning from './routes/planning.js';
 import * as validations from './routes/validations.js';
+import * as notes from './routes/notes.js';
+import * as installation from './routes/installation.js';
+import * as reglagesRoutes from './routes/reglages.js';
+import { creerReglages } from './reglages.js';
+import { creerClaude } from './claude.js';
+import { creerBilan } from './bilan-quotidien.js';
 
 export const EN_TETES_SECURITE = {
   'X-Content-Type-Options': 'nosniff',
@@ -23,6 +31,7 @@ export const EN_TETES_SECURITE = {
 };
 
 const INTERVALLE_ICS_MS = 15 * 60 * 1000;
+const INTERVALLE_NOTION_MS = 10 * 60 * 1000;
 const AVEC_CORPS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /** Comparaison en temps constant (via empreintes de même longueur). */
@@ -51,15 +60,23 @@ export function creerApp(config) {
   fs.mkdirSync(path.join(config.dossierDonnees, 'bilans'), { recursive: true });
 
   const routeur = new Routeur();
-  for (const m of [accueil, bilans, projets, planning, validations]) m.enregistrer(routeur);
+  for (const m of [accueil, bilans, projets, planning, validations, notes, installation, reglagesRoutes]) m.enregistrer(routeur);
 
-  const etat = { derniersErreursIcs: [], dernierRafraichissement: null, minuterie: null, enCours: null };
+  const reglages = creerReglages(db, config);
+  const etat = {
+    derniersErreursIcs: [], dernierRafraichissement: null, minuterie: null, enCours: null,
+    notion: null, minuterieNotion: null, notionEnCours: null,
+  };
 
   const app = {
     db,
     config,
     routeur,
     etat,
+    /** Réglages effectifs (base + variables d'environnement), relus à chaque appel. */
+    reglages,
+    /** Client Notion (le fetch peut être simulé par config.fetch dans les tests). */
+    clientNotion: (jeton) => clientNotion(jeton, config.fetch ? { fetch: config.fetch } : {}),
     /** Relit les flux iCal (une seule lecture à la fois). */
     async rafraichirAgenda() {
       if (etat.enCours) return etat.enCours;
@@ -73,6 +90,38 @@ export function creerApp(config) {
         .finally(() => { etat.enCours = null; });
       return etat.enCours;
     },
+    /** Synchro Notion complète (une seule à la fois), avec la configuration Notion effective du moment. */
+    async synchroniserNotion() {
+      if (etat.notionEnCours) return etat.notionEnCours;
+      const notion = reglages.notion();
+      etat.notionEnCours = synchroniserNotion(db, notion, config.fetch ? { fetch: config.fetch } : {})
+        .then((r) => {
+          etat.notion = r;
+          if (notion.jeton && r.erreurs.length && config.journal) console.error(`notion : ${r.erreurs.join(' ; ')}`);
+          return r;
+        })
+        .finally(() => { etat.notionEnCours = null; });
+      return etat.notionEnCours;
+    },
+    /** Envoie tout de suite les coches faites dans l'appli (sans attendre la synchro). */
+    pousserNotion() {
+      const { jeton } = reglages.notion();
+      if (!jeton) return;
+      pousserTaches(db, app.clientNotion(jeton))
+        .then((erreurs) => { if (erreurs.length && config.journal) console.error(`notion : ${erreurs.join(' ; ')}`); })
+        .catch(() => {});
+    },
+    /** (Re)démarre la synchro Notion toutes les 10 min d'après la configuration effective (sans redémarrage). */
+    relancerNotion() {
+      if (etat.minuterieNotion) clearInterval(etat.minuterieNotion);
+      etat.minuterieNotion = null;
+      if (!serveur.listening || !config.synchroNotion || !reglages.notion().jeton) return;
+      app.synchroniserNotion().catch(() => {});
+      etat.minuterieNotion = setInterval(() => {
+        if (reglages.notion().jeton) app.synchroniserNotion().catch(() => {});
+      }, INTERVALLE_NOTION_MS);
+      etat.minuterieNotion.unref();
+    },
   };
 
   async function traiterApi(req, res, url) {
@@ -81,9 +130,10 @@ export function creerApp(config) {
     const { route, params } = trouve;
 
     if (route.agents) {
-      if (!config.jetonAgents) throw new ErreurHttp(503, 'jeton agents non configuré');
+      const jetonAgents = reglages.jetonAgents();
+      if (!jetonAgents) throw new ErreurHttp(503, 'jeton agents non configuré');
       const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '');
-      if (!m || !egalTempsConstant(m[1].trim(), config.jetonAgents)) throw new ErreurHttp(401, 'jeton agents manquant ou invalide');
+      if (!m || !egalTempsConstant(m[1].trim(), jetonAgents)) throw new ErreurHttp(401, 'jeton agents manquant ou invalide');
     }
 
     const corps = AVEC_CORPS.has(req.method) ? await lireCorpsJson(req) : {};
@@ -148,7 +198,7 @@ export function creerApp(config) {
       // et toute requête qui porte le jeton des agents (agents et scrapers locaux, sans en-tête Tailscale).
       if (config.logins.length && url.pathname !== '/api/sante') {
         const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '');
-        const agentValide = !!(m && config.jetonAgents && egalTempsConstant(m[1].trim(), config.jetonAgents));
+        const agentValide = !!(m && egalTempsConstant(m[1].trim(), reglages.jetonAgents()));
         const login = String(req.headers['tailscale-user-login'] ?? '').trim();
         if (!agentValide && (!login || !config.logins.includes(login))) throw new ErreurHttp(403, 'accès refusé');
       }
@@ -176,6 +226,8 @@ export function creerApp(config) {
   serveur.requestTimeout = 30000;
 
   app.serveur = serveur;
+  app.claude = creerClaude({ config, reglages });
+  app.bilan = creerBilan({ db, config, reglages, serveur });
 
   /** Démarre l'écoute (port 0 = port libre, utile aux tests). */
   app.demarrer = (port = config.port, hote = config.hote) => new Promise((resolve, reject) => {
@@ -187,6 +239,8 @@ export function creerApp(config) {
         etat.minuterie = setInterval(() => app.rafraichirAgenda().catch(() => {}), INTERVALLE_ICS_MS);
         etat.minuterie.unref();
       }
+      app.relancerNotion();
+      app.bilan.demarrer();
       resolve(serveur.address());
     });
   });
@@ -194,6 +248,9 @@ export function creerApp(config) {
   /** Arrêt propre : plus de nouvelles connexions, base fermée. */
   app.arreter = () => new Promise((resolve) => {
     if (etat.minuterie) clearInterval(etat.minuterie);
+    if (etat.minuterieNotion) clearInterval(etat.minuterieNotion);
+    app.bilan.arreter();
+    app.claude.arreterConnexion();
     const fermerBase = () => {
       try { db.close(); } catch { /* déjà fermée */ }
       resolve();

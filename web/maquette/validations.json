@@ -68,7 +68,7 @@
     "question": "L’ajouter à l’agenda ?",
     "statut": "oui",
     "repondu_le": "2026-11-26T07:40:00+01:00",
-    "lien_agenda": "https://calendar.google.com/calendar/render?action=TEMPLATE&text=Concert+%28exemple%29&dates=20261205T200000%2F20261205T230000&ctz=Europe%2FParis&location=Lille",
+    "lien_agenda": "https://calendar.google.com/calendar/render?action=TEMPLATE&text=Concert+%28exemple%29&dates=20261205T200000%2F20261205T230000&ctz=Europe%2FParis&location=Paris",
     "non_notifie": false,
     "source": {
       "type": "gmail",

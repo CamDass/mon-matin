@@ -1,5 +1,25 @@
 # Déploiement sur le homelab (Proxmox + Tailscale)
 
+## En bref
+
+Sur ton PC, prépare deux fichiers privés (jamais dans Git) : `deploy/config.prive.env` (modèle `deploy/env.example`) et ce que l'assistant sait de toi (modèle `agents/kron-contexte.exemple.md`). Puis, sur un LXC Debian vierge (section 1) :
+
+```bash
+apt-get update && apt-get install -y git
+```
+
+```bash
+git clone https://github.com/<toi>/mon-matin.git /opt/mon-matin
+```
+
+Copie les deux fichiers privés dans `/root/` du conteneur (par `scp` ou `pct push` depuis l'hôte), puis :
+
+```bash
+bash /opt/mon-matin/deploy/install.sh --config /root/config.prive.env --kron /root/kron-contexte.md
+```
+
+Installe : Node 24, ffmpeg, l'appli (service `mon-matin`), Claude Code, le bilan du matin (minuteur 4 h 30), la sauvegarde (3 h 30), Tailscale. Il reste à coller les secrets (Notion, Claude, Voice Studio) dans `/etc/mon-matin/env` : voir `docs/A-CONNECTER.md`. Notion se branche ensuite avec `deploy/notion-init.mjs`, qui crée les pages si tu n'en as pas (section 8). Voice Studio s'installe sur une autre machine (section 7).
+
 Matériel : i5 6e gen, 32 Go de RAM, SSD SATA 250 Go, NVMe 500 Go, HDD externe 4 To.
 
 ## 1. Créer le conteneur (interface Proxmox)
@@ -84,15 +104,66 @@ bash /opt/mon-matin/deploy/update.sh
 
 `git pull`, tests, sauvegarde de la base, redémarrage ; retour automatique à la version précédente si les tests échouent.
 
+## 7. Voice Studio (podcast audio, sur une autre VM ou LXC)
+
+Le homelab n'a pas de carte graphique : la synthèse tourne sur le processeur, lentement (compter 3 à 8 minutes par minute d'audio). Le bilan démarre à 4 h 30 et la voix a jusqu'à 2 h 30 : ça passe. Machine conseillée : Debian, 4 cœurs, 8 Go de RAM, 20 Go de disque ; en LXC, options `nesting` et `keyctl`.
+
+```bash
+git clone https://github.com/<toi>/mon-matin.git /opt/mon-matin && bash /opt/mon-matin/deploy/voicestudio.sh
+```
+
+Le script installe Docker, lance Voice Studio et affiche `MONMATIN_VOIX_URL` et `MONMATIN_VOIX_CLE` à recopier dans `/etc/mon-matin/env` du conteneur mon-matin. **Licence du modèle** : non commerciale, à lire et accepter toi-même (le script affiche comment). Le réglage de la voix est dans `voix/preset.json` (dépôt) ; sans ce fichier, pas d'audio et l'appli lit le bilan avec la voix du téléphone. Contrôle qualité : chaque morceau est retranscrit et régénéré s'il est mal prononcé.
+
+## 8. Notion
+
+L'appli lit trois pages : **Objectifs** (cases à cocher = tâches, synchronisées dans les deux sens), **Emploi du temps** (planning de travail, lecture seule) et **Mémoire de l'assistant** (lue seulement avant le premier bilan). Elle les retrouve par leur adresse, pas par leur nom.
+
+1. notion.so/profile/integrations → « Nouvelle intégration » → Interne → copie le « Secret » dans `MONMATIN_NOTION_TOKEN`.
+2. Dans Notion, partage avec l'intégration une page qui servira de dossier (par exemple « Mon matin ») : ••• → Connexions → ajouter l'intégration. Si tu as déjà tes pages, partage-les (ou la page qui les contient).
+3. Lance :
+
+```bash
+node /opt/mon-matin/deploy/notion-init.mjs --env /etc/mon-matin/env
+```
+
+Pour chaque page :
+- adresse déjà dans `/etc/mon-matin/env` → vérifiée (erreur claire si elle n'est pas partagée, jamais de doublon) ;
+- sinon, page partagée du même nom (« Objectif(s) », « Emploi du temps », « Mémoire de l'assistant ») → reprise ;
+- sinon → **créée** sous la page parente (`--parent <adresse>`, `MONMATIN_NOTION_PARENT`, ou choisie dans une liste si tu es au terminal), déjà au bon format : sections Critique / Important / S'en rappeler / Philosophie ; semaine en cours à remplir ; section Vacances.
+
+Les adresses sont écrites dans `/etc/mon-matin/env`, puis `systemctl restart mon-matin`. Le script ne modifie ni ne supprime jamais une page existante ; on peut le relancer sans risque. `install.sh` le lance tout seul si le jeton est déjà dans la config (option `--notion-parent <adresse>`). Avec Notion, n'utilise pas `--demo` : les tâches fictives se mêleraient aux tiennes.
+
+## 9. Le bilan du matin
+
+Chaque jour à 4 h 30 (`mon-matin-bilan.timer`) : `matin/lancer.sh` prépare les entrées (appli, Notion, météo, notes), lance les agents Claude Code (l'assistant) dans `/var/lib/mon-matin/matin/<date>/`, dépose le bilan dans l'appli, puis fabrique l'audio. Journal : `/var/lib/mon-matin/matin/<date>/journal.txt`.
+
+Lancer à la main (test) :
+
+```bash
+systemctl start mon-matin-bilan
+```
+
+```bash
+journalctl -u mon-matin-bilan -f
+```
+
+Sans la voix : `sudo -u monmatin env $(sudo cat /etc/mon-matin/env | xargs) bash /opt/mon-matin/matin/lancer.sh --sans-voix`.
+
 ## Réglages (`/etc/mon-matin/env`)
+
+Toutes les variables sont décrites dans `deploy/env.example`. Les principales :
 
 | Variable | Rôle |
 |---|---|
 | `MONMATIN_LOGINS` | logins Tailscale autorisés (ton adresse de compte). Vide = tout appareil du tailnet |
-| `MONMATIN_ICS_URLS` | adresses iCal secrètes de Google Agenda (Paramètres de l'agenda → « Adresse secrète au format iCal ») |
-| `MONMATIN_JETON_AGENTS` | jeton des agents pour déposer le bilan |
+| `MONMATIN_ICS_URLS` | adresses iCal secrètes de Google Agenda |
+| `MONMATIN_JETON_AGENTS` | jeton des agents (généré à l'installation) |
+| `MONMATIN_NOTION_*` | jeton d'intégration et pages Objectifs, Emploi du temps, Mémoire |
+| `CLAUDE_CODE_OAUTH_TOKEN` | jeton de ton abonnement Claude (`claude setup-token` sur ton PC) |
+| `MONMATIN_VILLE`, `MONMATIN_METEO_LAT/LON` | météo du bilan |
+| `MONMATIN_VOIX_URL`, `MONMATIN_VOIX_CLE` | Voice Studio |
 
-Après modification : `systemctl restart mon-matin`.
+Après modification : `systemctl restart mon-matin` (le bilan relit le fichier à chaque lancement). Ce que l'assistant sait de toi : `/etc/mon-matin/kron-contexte.md`.
 
 ## Diagnostic
 

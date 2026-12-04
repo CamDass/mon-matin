@@ -11,6 +11,10 @@
 #                   (la base SQLite reste sur le disque rapide)
 #   --demo          remplit la base avec des données fictives (pour tester tout de suite)
 #   --sans-tailscale  n'installe pas Tailscale
+#   --config FICHIER  fichier de configuration préparé sur ton PC (modèle : deploy/env.example),
+#                   copié en /etc/mon-matin/env s'il n'existe pas encore (jeton des agents généré s'il est vide)
+#   --sans-claude   n'installe pas Claude Code (pas de bilan du matin automatique)
+#   --notion-parent URL  page Notion où créer les pages manquantes (partagée avec l'intégration)
 # Variable facultative : TS_AUTHKEY (clé d'authentification Tailscale, sinon connexion par lien).
 set -euo pipefail
 
@@ -19,6 +23,9 @@ DONNEES="/var/lib/mon-matin"
 ARCHIVES=""
 DEMO=0
 TAILSCALE=1
+CONFIG=""
+CLAUDE=1
+NOTION_PARENT=""
 PORT=3080
 UTILISATEUR="monmatin"
 NODE_MAJEUR=24
@@ -30,6 +37,9 @@ while [ $# -gt 0 ]; do
     --archives) ARCHIVES="$2"; shift 2 ;;
     --demo) DEMO=1; shift ;;
     --sans-tailscale) TAILSCALE=0; shift ;;
+    --config) CONFIG="$(readlink -f "$2")"; shift 2 ;;
+    --sans-claude) CLAUDE=0; shift ;;
+    --notion-parent) NOTION_PARENT="$2"; shift 2 ;;
     *) echo "Option inconnue : $1" >&2; exit 2 ;;
   esac
 done
@@ -43,7 +53,7 @@ command -v apt-get >/dev/null || { echo "Système sans apt : non pris en charge.
 etape "Paquets de base"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq ca-certificates curl gnupg git sqlite3 tzdata openssl >/dev/null
+apt-get install -y -qq ca-certificates curl gnupg git sqlite3 tzdata openssl ffmpeg >/dev/null
 
 etape "Fuseau horaire Europe/Paris"
 ln -sf /usr/share/zoneinfo/Europe/Paris /etc/localtime
@@ -99,32 +109,46 @@ chmod -R a+rX "$APP"
 etape "Configuration /etc/mon-matin/env"
 install -d -m 0750 -g "$UTILISATEUR" /etc/mon-matin
 if [ ! -f /etc/mon-matin/env ]; then
-  JETON=$(openssl rand -hex 32)
-  cat > /etc/mon-matin/env <<EOF
-# Mon matin : configuration (modifier puis : systemctl restart mon-matin)
-MONMATIN_PORT=${PORT}
-MONMATIN_HOTE=127.0.0.1
-MONMATIN_DATA=${DONNEES}
-# Logins Tailscale autorisés, séparés par des virgules (ex. ton-compte@exemple.fr). Vide = tout appareil du tailnet.
-MONMATIN_LOGINS=
-# Jeton des agents (routes d'ingestion du bilan). Généré à l'installation : ne pas publier.
-MONMATIN_JETON_AGENTS=${JETON}
-# Adresses iCal secrètes de Google Agenda (Paramètres de l'agenda > Adresse secrète au format iCal), séparées par des virgules.
-MONMATIN_ICS_URLS=
-EOF
+  if [ -n "$CONFIG" ]; then
+    [ -f "$CONFIG" ] || { echo "$CONFIG introuvable." >&2; exit 1; }
+    cp "$CONFIG" /etc/mon-matin/env
+    echo "Copiée depuis $CONFIG."
+  else
+    cp "$APP/deploy/env.example" /etc/mon-matin/env
+    echo "Créée depuis deploy/env.example : tout y est facultatif : Notion, Claude et le reste se règlent dans l'appli."
+  fi
+  # Valeurs propres à ce serveur.
+  sed -i -e "s#^MONMATIN_PORT=.*#MONMATIN_PORT=${PORT}#" -e "s#^MONMATIN_DATA=.*#MONMATIN_DATA=${DONNEES}#" /etc/mon-matin/env
+  if ! grep -q '^MONMATIN_JETON_AGENTS=.\+' /etc/mon-matin/env; then
+    JETON=$(openssl rand -hex 32)
+    if grep -q '^MONMATIN_JETON_AGENTS=' /etc/mon-matin/env; then
+      sed -i "s#^MONMATIN_JETON_AGENTS=.*#MONMATIN_JETON_AGENTS=${JETON}#" /etc/mon-matin/env
+    else
+      echo "MONMATIN_JETON_AGENTS=${JETON}" >> /etc/mon-matin/env
+    fi
+    echo "Jeton des agents généré."
+  fi
   chmod 0640 /etc/mon-matin/env; chgrp "$UTILISATEUR" /etc/mon-matin/env
-  echo "Créée (jeton des agents généré)."
 else
   echo "Existe déjà : conservée."
 fi
+if [ "$CLAUDE" -eq 1 ]; then
+  etape "Claude Code (agents du bilan du matin)"
+  if command -v claude >/dev/null; then echo "Déjà installé : $(claude --version 2>/dev/null | head -1)";
+  else npm install -g --silent @anthropic-ai/claude-code && echo "Installé : $(claude --version | head -1)"; fi
+  echo "La connexion à ton abonnement Claude se fait dans l'appli (écran d'arrivée), sans clé d'API."
+fi
 
-etape "Service systemd"
-sed -e "s#@APP@#${APP}#g" -e "s#@DONNEES@#${DONNEES}${ARCHIVES:+ ${ARCHIVES}}#g" -e "s#@UTILISATEUR@#${UTILISATEUR}#g" \
-  "$APP/deploy/mon-matin.service" > /etc/systemd/system/mon-matin.service
-sed -e "s#@APP@#${APP}#g" -e "s#@DONNEES@#${DONNEES}#g" -e "s#@UTILISATEUR@#${UTILISATEUR}#g" \
-  "$APP/deploy/mon-matin-sauvegarde.service" > /etc/systemd/system/mon-matin-sauvegarde.service
-cp "$APP/deploy/mon-matin-sauvegarde.timer" /etc/systemd/system/
-systemctl daemon-reload
+etape "Notion (pages Objectifs, Emploi du temps, Mémoire)"
+if grep -q '^MONMATIN_NOTION_TOKEN=.\+' /etc/mon-matin/env; then
+  # Vérifie les pages configurées, reprend celles du même nom, crée les autres (sous MONMATIN_NOTION_PARENT ou au choix).
+  node "$APP/deploy/notion-init.mjs" --env /etc/mon-matin/env ${NOTION_PARENT:+--parent "$NOTION_PARENT"}     || attention "Notion pas entièrement branché : corrige puis relance « node $APP/deploy/notion-init.mjs --env /etc/mon-matin/env »."
+else
+  echo "Pas de jeton Notion dans la configuration : tu pourras le coller dans l'appli (écran d'arrivée)."
+fi
+
+etape "Services systemd"
+UTILISATEUR="$UTILISATEUR" bash "$APP/deploy/services.sh"
 
 if [ "$DEMO" -eq 1 ]; then
   etape "Données de démonstration"
@@ -159,8 +183,10 @@ if [ "$TAILSCALE" -eq 1 ]; then
 fi
 
 etape "Terminé"
+echo "Ouvre l'appli dans ton navigateur pour finir l'installation : l'écran d'arrivée te guide (Notion, connexion à Claude, À propos de toi)."
 echo "Données     : $DONNEES"
 echo "Config      : /etc/mon-matin/env"
 echo "Journaux    : journalctl -u mon-matin -f"
 echo "Mise à jour : bash $APP/deploy/update.sh"
+echo "Bilan       : lancé par l'appli chaque jour à l'heure réglée dans Réglages (5 h par défaut) ; suivi dans l'appli"
 echo "Sur l'iPhone : Tailscale connecté, ouvre l'adresse https://…ts.net ci-dessus dans Safari > Partager > Sur l'écran d'accueil."

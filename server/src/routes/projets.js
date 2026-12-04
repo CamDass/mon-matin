@@ -97,7 +97,7 @@ export function enregistrer(r) {
     return reponse(201, tache);
   });
 
-  r.patch('/api/taches/:id', ({ db, params, corps }) => {
+  r.patch('/api/taches/:id', ({ db, params, corps, app }) => {
     v.objet(corps);
     const avant = lireTache(db, params.id);
     if (!avant) throw introuvable('tâche');
@@ -116,20 +116,25 @@ export function enregistrer(r) {
       note: v.texte(corps.note, 'note', { max: 5000 }),
       ordre: corps.ordre === null ? undefined : v.entier(corps.ordre, 'ordre', { min: -1e9, max: 1e9 }),
     };
+    const notionId = db.prepare('SELECT notion_id FROM taches WHERE id = ?').get(params.id)?.notion_id ?? null;
     if (fait !== undefined) {
       champs.fait = fait ? 1 : 0;
       champs.fait_le = fait ? (avant.fait ? avant.fait_le : iso()) : null;
+      if (notionId && fait !== avant.fait) champs.notion_a_pousser = 1;
     }
     transaction(db, () => {
       majPartielle(db, 'taches', params.id, champs);
       for (const p of new Set([avant.projet_id, projetId].filter(Boolean))) toucherProjet(db, p);
     });
+    // Case venue de Notion : on coche aussi dans Notion (en arrière-plan, réessayé à la synchro suivante).
+    if (champs.notion_a_pousser) app?.pousserNotion?.();
     return lireTache(db, params.id);
   });
 
   r.delete('/api/taches/:id', ({ db, params }) => {
     const t = lireTache(db, params.id);
     if (!t) throw introuvable('tâche');
+    if (t.origine === 'notion') throw new ErreurHttp(409, 'cette tâche vient de ta page Notion « objectif » : supprime-la dans Notion');
     db.prepare('DELETE FROM taches WHERE id = ?').run(params.id);
     if (t.projet_id) toucherProjet(db, t.projet_id);
     return { ok: true };

@@ -11,9 +11,14 @@ WorkingDirectory=@APP@
 EnvironmentFile=/etc/mon-matin/env
 Environment=TZ=Europe/Paris
 Environment=NODE_ENV=production
+# Claude Code garde sa session (connexion à l'abonnement) dans ce dossier.
+Environment=HOME=@DONNEES@
+Environment=DISABLE_AUTOUPDATER=1
 ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning server/index.js
 Restart=on-failure
 RestartSec=5
+# Laisse le temps d'arrêter proprement un bilan en cours.
+TimeoutStopSec=30
 
 # Durcissement
 NoNewPrivileges=true
@@ -21,7 +26,7 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
-ReadWritePaths=@DONNEES@
+ReadWritePaths=@DONNEES_RW@
 ProtectKernelTunables=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true

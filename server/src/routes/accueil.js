@@ -81,6 +81,8 @@ export function enregistrer(r) {
         id: p.id, titre: p.titre, avancement: p.avancement, priorite: p.priorite, prochaine_action: p.prochaine_action,
       })),
       capture_planning: capturePlanning(aJour, aujourdhui),
+      notes_en_attente: db.prepare('SELECT COUNT(*) AS n FROM notes WHERE lue_le IS NULL').get().n,
+      installation_terminee: ctx.app.reglages.terminee(),
     };
   });
 

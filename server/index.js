@@ -10,9 +10,9 @@ const app = creerApp(config);
 
 try {
   const adresse = await app.demarrer();
-  console.log(`Mon matin : http://${adresse.address}:${adresse.port} (données : ${config.dossierDonnees})`);
+  console.log(`Mon matin est démarré (données : ${config.dossierDonnees}).`);
+  console.log(`Ouvre http://${adresse.address}:${adresse.port} dans ton navigateur.`);
   if (!config.logins.length) console.log('MONMATIN_LOGINS vide : pas de contrôle de login (mode dev).');
-  if (!config.jetonAgents) console.log('MONMATIN_JETON_AGENTS vide : les routes agents répondront 503.');
   if (config.icsUrls.length) console.log(`${config.icsUrls.length} flux iCal, rafraîchis toutes les 15 min.`);
 } catch (e) {
   console.error(`Démarrage impossible : ${e.message}`);

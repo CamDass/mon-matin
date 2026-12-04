@@ -1,25 +1,30 @@
 # Ce qu'il reste à connecter
 
-La V1 tourne avec des données fictives. Voici, dans l'ordre conseillé, ce qui la branche sur ta vraie vie.
+L'appli tourne dès l'installation (avec `--demo`, sur des données fictives). Voici, dans l'ordre, ce qui la branche sur ta vraie vie. Tout se règle dans `/etc/mon-matin/env` sur le conteneur (modèle commenté : `deploy/env.example`), sauf mention contraire.
 
-| # | Quoi | Comment | Où | État |
-|---|---|---|---|---|
-| 1 | **Conteneur + Tailscale** | `deploy/install.sh --demo` sur un LXC Debian vierge | Proxmox | prêt |
-| 2 | **Ton compte seulement** | mettre ton login Tailscale dans `MONMATIN_LOGINS` | `/etc/mon-matin/env` | 1 ligne |
-| 3 | **Google Agenda (lecture)** | Google Agenda → Paramètres de l'agenda → « Adresse secrète au format iCal » → `MONMATIN_ICS_URLS` (plusieurs agendas séparés par des virgules) | `/etc/mon-matin/env` | prêt côté serveur |
-| 4 | **Planning de travail** | `PUT /api/planning/travail` (plages + repos + « à jour jusqu'au ») : à la main au début, puis par un scraper | API | route prête, pas d'écran de saisie |
-| 5 | **Cours fixes et vacances** | cours dans `parametres.cours` (déjà remplis avec ton emploi du temps), vacances via `POST /api/vacances` | API | prêt |
-| 6 | **Vider la démo** | supprimer `/var/lib/mon-matin/mon-matin.db` puis redémarrer, une fois tes vraies données branchées | conteneur | — |
-| 7 | **Bilan du matin → appli** | les agents déposent leur bilan avec `POST /api/bilans` et le jeton `MONMATIN_JETON_AGENTS`. Deux options : Claude Code installé **dans le conteneur** et lancé par un minuteur systemd (recommandé : tout reste sur le homelab), ou la routine cloud actuelle reliée au tailnet par une clé Tailscale éphémère | conteneur | contrat prêt, agents à brancher |
-| 8 | **Valeurs des agents** | copier `agents/config.exemple.json` en `agents/config.local.json` (URL Notion, lien Too Good To Go) — déjà fait sur ton PC, à recopier dans le conteneur | conteneur | — |
-| 9 | **Connecteurs des agents** | Gmail, Google Calendar, Notion (la routine actuelle n'a pas Gmail ni Calendar) | Claude | à faire |
-| 10 | **Réponses de l'appli → agents** | les agents lisent `GET /api/agents/etat` (Oui / Non, tâches, projets, idées) puis `POST /api/agents/validations/traitees` | API | prêt |
-| 11 | **Tâches et projets** | aujourd'hui dans Notion « objectif » : soit les agents recopient Notion → appli chaque matin, soit l'appli devient la source et Notion est abandonné (recommandé à terme) | décision | à trancher |
-| 12 | **Podcast audio** | Voice Studio (conteneur séparé) écrit `audio/AAAA-MM-JJ.mp3` dans le dossier des données ; l'appli le lit à la place de la voix du téléphone | HDD | lecteur prêt |
-| 13 | **HDD** | montage Proxmox + `install.sh --archives /mnt/archives` (archives des bilans, audio, sauvegardes) | Proxmox | prêt |
-| 14 | **Mémoire longue** | les agents lisent l'historique des bilans dans SQLite / `bilans/*.json` au lieu de la mémoire Notion à 7 jours | agents | à faire |
-| 15 | **Scrapers** | Outlook, emploi du temps de cours, planning de travail → conteneur séparé, écrivent dans l'API avec le jeton | conteneur séparé | à faire |
-| 16 | **Widget iPhone** | appli Scriptable qui lit `GET /api/widget` | iPhone | route prête |
-| 17 | **Stats du homelab** | conteneur séparé ; une tuile dans l'Accueil plus tard | conteneur séparé | à faire |
+| # | Quoi | Comment | État |
+|---|---|---|---|
+| 1 | **Conteneur + Tailscale** | `deploy/install.sh --config … --kron …` sur un LXC Debian vierge ; ouvrir le lien Tailscale affiché | prêt |
+| 2 | **Ton compte seulement** | ton login Tailscale dans `MONMATIN_LOGINS` | 1 ligne |
+| 3 | **Notion** | notion.so/profile/integrations → nouvelle intégration interne → « Secret » dans `MONMATIN_NOTION_TOKEN`. Partage avec l'intégration une page parente (ex. « Mon matin ») ou tes pages existantes (••• → Connexions). Puis `node /opt/mon-matin/deploy/notion-init.mjs --env /etc/mon-matin/env` : il vérifie les pages configurées, reprend celles du même nom et **crée celles qui manquent** au bon format (voir `docs/DEPLOIEMENT.md`) | script prêt |
+| 4 | **Claude (bilan du matin)** | sur ton PC : `claude setup-token` (abonnement) → `CLAUDE_CODE_OAUTH_TOKEN` | prêt |
+| 5 | **Voice Studio** | `deploy/voicestudio.sh` sur une autre VM/LXC → recopier `MONMATIN_VOIX_URL` et `MONMATIN_VOIX_CLE` ; accepter toi-même la licence du modèle | prêt, réglage de la voix en cours |
+| 6 | **Voix de l'assistant** | `voix/preset.json` (dépôt) ; tant qu'il manque, pas d'audio et le téléphone lit le bilan | en cours |
+| 7 | **Google Agenda (lecture)** | Google Agenda → Paramètres de l'agenda → « Adresse secrète au format iCal » → `MONMATIN_ICS_URLS` (plusieurs agendas séparés par des virgules) | prêt |
+| 8 | **Vider la démo** | une fois Notion branché : `systemctl stop mon-matin`, supprimer `/var/lib/mon-matin/mon-matin.db*`, `systemctl start mon-matin` | — |
+| 9 | **HDD** | montage Proxmox + `install.sh --archives /mnt/archives` (archives des bilans, audio, sauvegardes) | prêt |
+| 10 | **Ancienne routine** | la tâche planifiée « Bilan du matin » sur ton PC continue de tourner ; à couper par toi quand le conteneur a fait ses preuves | ta décision |
 
-Rien de tout ça n'est nécessaire pour ouvrir l'appli : la démo marche dès l'étape 1.
+## Ce qui marche sans rien brancher
+
+- Tâches, projets, idées, agenda (cours fixes), validations, notes pour l'assistant.
+- Le bilan du matin tourne sans Notion (avec les tâches de l'appli) et sans Voice Studio (lecture par le téléphone). Il lui faut seulement le jeton Claude.
+
+## Plus tard
+
+| Quoi | Où |
+|---|---|
+| Mails (Gmail) dans le bilan : l'agent `mails` est prêt, il manque un accès en lecture depuis le conteneur | agents |
+| Scrapers (Outlook, emploi du temps de cours) | conteneur séparé, écrivent dans l'API avec le jeton |
+| Widget iPhone : appli Scriptable sur `GET /api/widget` | iPhone |
+| Statistiques du homelab : une tuile dans l'Accueil | conteneur séparé |

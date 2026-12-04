@@ -1,6 +1,6 @@
 // Calcul du planning : cours fixes, vacances, travail, événements, créneaux libres, charge,
 // statut actuel et prochains éléments.
-import { lireParametre } from './db.js';
+import { ecrireParametre, lireParametre, transaction } from './db.js';
 import {
   ajouterJours, dateLocale, enHeure, enMinutes, instantLocal, jourSemaine, JOURS, libelleDans,
   libelleDate, libelleHeure, minutesDuJour,
@@ -60,6 +60,7 @@ export function chargerContexte(db, debut, fin) {
     travail.get(p.date).push(plage);
   }
   const repos = new Set(db.prepare('SELECT date FROM travail_repos WHERE date BETWEEN ? AND ?').all(debut, fin).map((r) => r.date));
+  const inconnus = new Set(db.prepare('SELECT date FROM travail_inconnu WHERE date BETWEEN ? AND ?').all(debut, fin).map((r) => r.date));
   const evenements = new Map();
   const lignes = db.prepare(`SELECT * FROM evenements WHERE date BETWEEN ? AND ?
     ORDER BY date, toute_journee DESC, debut, titre`).all(debut, fin);
@@ -73,8 +74,28 @@ export function chargerContexte(db, debut, fin) {
     vacances: db.prepare('SELECT debut, fin FROM vacances WHERE fin >= ? AND debut <= ?').all(debut, fin),
     travail,
     repos,
+    inconnus,
     evenements,
   };
+}
+
+/**
+ * Remplace le travail des dates fournies (plages, repos, jours inconnus) et fixe « à jour jusqu'au ».
+ * Les dates non citées ne sont pas touchées.
+ */
+export function enregistrerTravail(db, { plages = [], repos = [], inconnus = [], aJour }) {
+  transaction(db, () => {
+    const dates = new Set([...plages.map((p) => p.date), ...repos, ...inconnus]);
+    const suppr = ['travail_plages', 'travail_repos', 'travail_inconnu'].map((t) => db.prepare(`DELETE FROM ${t} WHERE date = ?`));
+    for (const d of dates) for (const st of suppr) st.run(d);
+    const ins = db.prepare('INSERT INTO travail_plages (date, debut, fin, libelle) VALUES (?, ?, ?, ?)');
+    for (const p of plages) ins.run(p.date, p.debut, p.fin, p.libelle ?? null);
+    const insRepos = db.prepare('INSERT OR IGNORE INTO travail_repos (date) VALUES (?)');
+    for (const d of repos) insRepos.run(d);
+    const insInconnu = db.prepare('INSERT OR IGNORE INTO travail_inconnu (date) VALUES (?)');
+    for (const d of inconnus) insInconnu.run(d);
+    if (aJour) ecrireParametre(db, 'travail_a_jour_jusqu_au', aJour);
+  });
 }
 
 /** Fusionne des intervalles [a, b] (minutes). */
@@ -119,7 +140,7 @@ export function calculerJour(ctx, date) {
 
   let travailStatut;
   let travail = [];
-  if (!ctx.aJour || date > ctx.aJour) {
+  if (!ctx.aJour || date > ctx.aJour || ctx.inconnus?.has(date)) {
     travailStatut = 'inconnu';
   } else if (ctx.repos.has(date)) {
     travailStatut = 'repos';

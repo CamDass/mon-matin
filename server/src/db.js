@@ -103,6 +103,22 @@ const MIGRATIONS = [
     valeur TEXT NOT NULL
   );
   `,
+  // 2 : liens Notion, jours de travail inconnus, notes pour Kron
+  `
+  ALTER TABLE taches ADD COLUMN notion_id TEXT;
+  ALTER TABLE taches ADD COLUMN notion_a_pousser INTEGER NOT NULL DEFAULT 0;
+  CREATE UNIQUE INDEX taches_notion ON taches(notion_id) WHERE notion_id IS NOT NULL;
+  CREATE TABLE travail_inconnu (
+    date TEXT PRIMARY KEY
+  );
+  CREATE TABLE notes (
+    id TEXT PRIMARY KEY,
+    texte TEXT NOT NULL,
+    cree_le TEXT NOT NULL,
+    lue_le TEXT
+  );
+  CREATE INDEX notes_date ON notes(cree_le);
+  `,
 ];
 
 /** Ouvre (et crée si besoin) la base MONMATIN_DATA/mon-matin.db, applique les migrations. */
@@ -166,7 +182,7 @@ export function ecrireParametre(db, cle, valeur) {
 export function viderBase(db) {
   transaction(db, () => {
     for (const t of ['taches', 'projets', 'idees', 'validations', 'bilans', 'evenements', 'vacances',
-      'travail_plages', 'travail_repos', 'parametres']) {
+      'travail_plages', 'travail_repos', 'travail_inconnu', 'notes', 'parametres']) {
       db.exec(`DELETE FROM ${t}`);
     }
   });
