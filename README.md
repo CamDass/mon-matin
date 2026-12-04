@@ -7,7 +7,7 @@ Appli web personnelle à ouvrir sur ton téléphone. Chaque matin, un assistant 
 Il faut Node.js 22.13 ou plus et [Claude Code](https://code.claude.com) (`npm install -g @anthropic-ai/claude-code`).
 
 ```bash
-git clone https://github.com/<toi>/mon-matin.git
+git clone https://github.com/CamDass/mon-matin.git
 cd mon-matin
 npm start
 ```
