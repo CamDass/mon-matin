@@ -3,7 +3,7 @@
 // - /api en GET : réseau d'abord, copie de secours en cache (horodatée) ; la réponse de secours porte
 //   l'en-tête X-Monmatin-Hors-Ligne pour que l'appli affiche « Hors ligne, données du HH:MM ».
 // - /api en POST/PATCH/PUT/DELETE : jamais de cache. /audio/ : réseau uniquement. maquette/ : jamais en cache.
-const VERSION = 'monmatin-coque-v34';
+const VERSION = 'monmatin-coque-v35';
 const CACHE_API = 'monmatin-api-v1';
 const COQUE = [
   './',
@@ -14,6 +14,8 @@ const COQUE = [
   'js/api.js',
   'js/ui.js',
   'js/frise.js',
+  'js/lecture.js',
+  'js/lecteur.js',
   'js/pages/accueil.js',
   'js/pages/bilan.js',
   'js/pages/projets.js',

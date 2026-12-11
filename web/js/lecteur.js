@@ -1,0 +1,373 @@
+// Moteur du lecteur de podcast (fichier audio ou synthèse vocale), sans accès direct au navigateur :
+// tout ce qui touche au DOM ou à l'API Web Speech est injecté (voir ui.js), ce qui le rend testable sous Node.
+import {
+  CPS_BASE, PAUSE_PARAGRAPHE, DELAI_REPRISE, VITESSES,
+  decouper, echelle, secondesVersPosition, positionVersSecondes, replierDebutMot, calibrer, normaliserVitesse,
+} from './lecture.js';
+
+const CLE_VITESSE = 'monmatin-podcast-vitesse';
+const CLE_CPS = 'monmatin-podcast-cps';
+
+/**
+ * deps : synthese() → speechSynthesis | null ; creerEnonce(texte) → utterance ; creerAudio() → <audio> ;
+ * stockage { lire(cle), ecrire(cle, valeur) } ; avertir(message) ; maintenant() ; delai(f, ms) / annulerDelai(id) ;
+ * repeter(f, ms) / arreterRepetition(id).
+ */
+export function creerLecteur(deps = {}) {
+  const synthese = deps.synthese || (() => null);
+  const creerEnonce = deps.creerEnonce;
+  const creerAudio = deps.creerAudio;
+  const stockage = deps.stockage || { lire: () => null, ecrire() {} };
+  const avertir = deps.avertir || (() => {});
+  const maintenant = deps.maintenant || (() => Date.now());
+  const delai = deps.delai || ((f, ms) => setTimeout(f, ms));
+  const annulerDelai = deps.annulerDelai || ((id) => clearTimeout(id));
+  const repeter = deps.repeter || ((f, ms) => setInterval(f, ms));
+  const arreterRepetition = deps.arreterRepetition || ((id) => clearInterval(id));
+  const lire = (cle) => { try { return stockage.lire(cle); } catch { return null; } };
+  const ecrire = (cle, v) => { try { stockage.ecrire(cle, v); } catch { /* stockage indisponible */ } };
+
+  let source = null; // { cle, texte, audioUrl }
+  let audio = null;
+  let etat = 'arret'; // 'arret' | 'lecture' | 'pause'
+  let vitesse = normaliserVitesse(lire(CLE_VITESSE));
+  const cps = Object.fromEntries(VITESSES.map((v) => [v, CPS_BASE * v]));
+  try {
+    const sauve = JSON.parse(lire(CLE_CPS) || '{}');
+    for (const v of VITESSES) if (Number.isFinite(sauve[v]) && sauve[v] > 4 && sauve[v] < 90) cps[v] = sauve[v];
+  } catch { /* calibrage non mémorisé */ }
+
+  // Synthèse vocale
+  let plan = null; // { texte, morceaux }
+  let cacheEch = null;
+  let cible = { i: 0, offset: 0 }; // point de départ (arrêt) ou de reprise (pause)
+  let jeton = 0; // invalide tout ce qui est planifié ou en cours
+  let enonce = null; // référence à l'énoncé en cours (sinon il peut être ramassé avant la fin)
+  let cur = null; // { i, base, t0, bc, u } : morceau en cours, caractère de départ, repère de temps, limite connue
+  let posAff = null; // dernière position affichée (la barre ne recule pas pendant une lecture)
+  let fini = false;
+  let idDelai = null;
+  let idMinuteur = null;
+
+  const abonnes = new Set();
+  const abonnesProgres = new Set();
+
+  const modeAudio = () => !!source?.audioUrl;
+
+  function morceaux() {
+    const t = String(source?.texte ?? '');
+    if (!plan || plan.texte !== t) {
+      plan = { texte: t, morceaux: decouper(t) };
+      cacheEch = null;
+    }
+    return plan.morceaux;
+  }
+  function ech() {
+    const m = morceaux();
+    if (!cacheEch || cacheEch.v !== vitesse || cacheEch.c !== cps[vitesse]) {
+      cacheEch = { v: vitesse, c: cps[vitesse], e: echelle(m, { cps: cps[vitesse], pause: PAUSE_PARAGRAPHE / vitesse }) };
+    }
+    return cacheEch.e;
+  }
+
+  // ---------------------------------------------------------------- progression
+  function charCourant() {
+    const m = morceaux()[cur?.i];
+    if (!m) return null;
+    const c = cur.bc !== null ? cur.bc : cur.base + Math.max(0, (maintenant() - cur.t0) / 1000) * cps[vitesse];
+    return Math.min(c, m.longueur); // bornée à la fin du morceau en cours
+  }
+  function position() {
+    if (modeAudio()) return audio ? (Number.isFinite(audio.currentTime) ? audio.currentTime : 0) / vitesse : 0;
+    const m = morceaux();
+    if (!m.length) return 0;
+    const e = ech();
+    if (fini) return e.total;
+    if (etat === 'lecture' && cur) {
+      const c = charCourant();
+      if (c !== null) {
+        let s = positionVersSecondes(e, m, cur.i, c);
+        if (posAff !== null && s < posAff) s = posAff;
+        else posAff = s;
+        return Math.min(s, e.total);
+      }
+    }
+    return positionVersSecondes(e, m, cible.i, cible.offset);
+  }
+  function duree() {
+    if (modeAudio()) return audio && Number.isFinite(audio.duration) ? audio.duration / vitesse : 0;
+    return source ? ech().total : 0;
+  }
+  function estimerDuree(texte) {
+    return echelle(decouper(String(texte ?? '')), { cps: cps[vitesse], pause: PAUSE_PARAGRAPHE / vitesse }).total;
+  }
+  function notifier() {
+    if (!abonnesProgres.size) return;
+    const p = position();
+    const d = duree();
+    for (const f of abonnesProgres) f(p, d);
+  }
+  function majMinuteur() {
+    const voulu = etat === 'lecture' && !modeAudio() && abonnesProgres.size > 0;
+    if (voulu && idMinuteur === null) idMinuteur = repeter(notifier, 250);
+    else if (!voulu && idMinuteur !== null) {
+      arreterRepetition(idMinuteur);
+      idMinuteur = null;
+    }
+  }
+  function definir(e) {
+    etat = e;
+    for (const f of abonnes) f(etat, source?.cle);
+    majMinuteur();
+    notifier();
+  }
+
+  // ---------------------------------------------------------------- synthèse vocale
+  function positionCourante() {
+    const m = morceaux();
+    if (!cur || !m[cur.i]) return null;
+    const c = charCourant();
+    const mc = m[cur.i];
+    const offset = replierDebutMot(mc.texte, c);
+    return offset >= mc.longueur && cur.i < m.length - 1 ? { i: cur.i + 1, offset: 0 } : { i: cur.i, offset };
+  }
+  function oublierEnCours() {
+    jeton++;
+    if (idDelai !== null) {
+      annulerDelai(idDelai);
+      idDelai = null;
+    }
+    enonce = null;
+    cur = null;
+    posAff = null;
+    fini = false;
+  }
+  function annulerParole() {
+    try { synthese()?.cancel(); } catch { /* rien à annuler */ }
+  }
+
+  // Lance (ou relance) la parole au morceau i, caractère off.
+  function demarrer(i, off) {
+    const syn = synthese();
+    if (!syn) return;
+    const j = ++jeton;
+    if (idDelai !== null) {
+      annulerDelai(idDelai);
+      idDelai = null;
+    }
+    fini = false;
+    posAff = null;
+    enonce = null;
+    cur = { i, base: off, t0: maintenant(), bc: null, u: null };
+    if (etat !== 'lecture') definir('lecture');
+    // cancel() puis speak() immédiat échoue parfois : petit délai. Sans rien en cours (premier « Écouter »),
+    // on parle tout de suite pour rester dans le geste de l'utilisateur.
+    if (syn.speaking || syn.pending) {
+      annulerParole();
+      idDelai = delai(() => {
+        idDelai = null;
+        if (j === jeton && etat === 'lecture') parler(j, i, off);
+      }, DELAI_REPRISE);
+    } else {
+      parler(j, i, off);
+    }
+  }
+
+  function parler(j, i, off) {
+    if (j !== jeton || etat !== 'lecture') return;
+    const m = morceaux();
+    if (i >= m.length) return terminer(j);
+    const brut = m[i].texte.slice(off);
+    const txt = brut.trim();
+    if (!txt) return parler(j, i + 1, 0);
+    const base = off + (brut.length - brut.trimStart().length);
+    const u = creerEnonce(txt);
+    u.rate = vitesse;
+    const courant = { i, base, t0: maintenant(), bc: null, u };
+    cur = courant;
+    const valide = () => j === jeton && enonce === u && cur === courant;
+    u.onstart = () => {
+      if (valide()) courant.t0 = maintenant();
+    };
+    u.onboundary = (e) => {
+      if (!valide()) return;
+      if (e && e.name && e.name !== 'word') return;
+      if (e && Number.isFinite(e.charIndex)) courant.bc = base + e.charIndex;
+    };
+    u.onend = () => {
+      if (!valide()) return;
+      const reel = (maintenant() - courant.t0) / 1000;
+      const nouveau = calibrer(cps[vitesse], txt.length, reel);
+      if (nouveau !== cps[vitesse]) {
+        cps[vitesse] = nouveau;
+        ecrire(CLE_CPS, JSON.stringify(cps));
+      }
+      parler(j, i + 1, 0);
+    };
+    u.onerror = (e) => {
+      if (!valide()) return;
+      if (e && (e.error === 'interrupted' || e.error === 'canceled')) return;
+      cible = positionCourante() || cible;
+      oublierEnCours();
+      definir('arret');
+    };
+    enonce = u;
+    try {
+      synthese().speak(u);
+    } catch {
+      cible = positionCourante() || cible;
+      oublierEnCours();
+      definir('arret');
+    }
+  }
+
+  // Fin du texte : la barre atteint la fin, puis revient à 0.
+  function terminer(j) {
+    if (j !== jeton) return;
+    fini = true;
+    notifier();
+    oublierEnCours();
+    cible = { i: 0, offset: 0 };
+    definir('arret');
+  }
+
+  // ---------------------------------------------------------------- fichier audio
+  function elementAudio() {
+    if (!audio) {
+      audio = creerAudio();
+      audio.playbackRate = vitesse;
+      audio.defaultPlaybackRate = vitesse;
+      audio.addEventListener('play', () => definir('lecture'));
+      audio.addEventListener('pause', () => etat !== 'arret' && !audio.ended && definir('pause'));
+      audio.addEventListener('ended', () => {
+        notifier();
+        try { audio.currentTime = 0; } catch { /* pas de position */ }
+        definir('arret');
+      });
+      audio.addEventListener('loadedmetadata', () => {
+        audio.playbackRate = vitesse;
+        notifier();
+      });
+      for (const nom of ['timeupdate', 'durationchange', 'seeked', 'ratechange']) audio.addEventListener(nom, notifier);
+    }
+    if (source?.audioUrl && audio.getAttribute('src') !== source.audioUrl) audio.setAttribute('src', source.audioUrl);
+    return audio;
+  }
+
+  // ---------------------------------------------------------------- commandes
+  function arreter() {
+    oublierEnCours();
+    cible = { i: 0, offset: 0 };
+    if (audio) {
+      audio.pause();
+      try { audio.currentTime = 0; } catch { /* pas de position */ }
+    }
+    annulerParole();
+    if (etat !== 'arret') definir('arret');
+    else notifier();
+  }
+  function charger(s) {
+    if (source && source.cle === s.cle && source.audioUrl === s.audioUrl) {
+      source.texte = s.texte;
+      return;
+    }
+    arreter();
+    source = s;
+    plan = null;
+    cacheEch = null;
+    cible = { i: 0, offset: 0 };
+    notifier();
+  }
+  function ecouter() {
+    if (!source) return;
+    if (modeAudio()) {
+      const a = elementAudio();
+      a.playbackRate = vitesse;
+      Promise.resolve(a.play()).catch(() => avertir('Lecture du fichier audio impossible.'));
+      return;
+    }
+    if (!synthese()) return avertir("La lecture à voix haute n'est pas disponible sur cet appareil.");
+    if (etat === 'lecture') return;
+    if (!morceaux().length) return;
+    demarrer(cible.i, cible.offset); // pause comprise : on repart de la position mémorisée, jamais resume()
+  }
+  function pause() {
+    if (modeAudio()) return audio?.pause();
+    if (etat !== 'lecture') return;
+    cible = positionCourante() || cible;
+    oublierEnCours();
+    annulerParole();
+    definir('pause');
+  }
+  function allerA(secondes) {
+    if (!source) return;
+    const s = Number(secondes);
+    if (!Number.isFinite(s)) return;
+    if (modeAudio()) {
+      const a = elementAudio();
+      let cibleAudio = Math.max(0, s * vitesse);
+      if (Number.isFinite(a.duration)) cibleAudio = Math.min(cibleAudio, a.duration);
+      try { a.currentTime = cibleAudio; } catch { /* pas encore de métadonnées */ }
+      notifier();
+      return;
+    }
+    const m = morceaux();
+    if (!m.length) return;
+    const p = secondesVersPosition(ech(), m, s);
+    posAff = null;
+    fini = false;
+    if (etat === 'lecture') demarrer(p.i, p.offset);
+    else {
+      cible = p; // en pause : « Reprendre » repart d'ici ; à l'arrêt : point de départ d'« Écouter »
+      notifier();
+    }
+  }
+  function reglerVitesse(v) {
+    const nv = normaliserVitesse(v);
+    if (nv === vitesse) return;
+    const reprise = !modeAudio() && etat === 'lecture' ? positionCourante() : null;
+    vitesse = nv;
+    ecrire(CLE_VITESSE, String(nv));
+    if (audio) {
+      audio.playbackRate = nv;
+      audio.defaultPlaybackRate = nv;
+    }
+    if (reprise) demarrer(reprise.i, reprise.offset); // reprend tout de suite à la position actuelle
+    else posAff = null;
+    notifier();
+  }
+
+  return {
+    charger,
+    ecouter,
+    pause,
+    arreter,
+    basculer: () => (etat === 'lecture' ? pause() : ecouter()),
+    allerA,
+    position,
+    duree,
+    estimerDuree,
+    reglerVitesse,
+    get vitesse() {
+      return vitesse;
+    },
+    get etat() {
+      return etat;
+    },
+    get cle() {
+      return source?.cle;
+    },
+    abonner(f) {
+      abonnes.add(f);
+      return () => abonnes.delete(f);
+    },
+    abonnerProgres(f) {
+      abonnesProgres.add(f);
+      majMinuteur();
+      return () => {
+        abonnesProgres.delete(f);
+        majMinuteur();
+      };
+    },
+  };
+}

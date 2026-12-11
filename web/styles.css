@@ -318,6 +318,30 @@ details.replie-carte[open] { padding-bottom: 14px; }
 .lecteur { display: flex; gap: 8px; }
 .lecteur button { flex: 1 1 0; }
 .lecteur .audio, audio { width: 100%; min-height: 44px; display: block; }
+.lecteur-barre { display: grid; grid-template-columns: 5ch minmax(0, 1fr) 5ch; align-items: center; gap: 8px; margin-top: 10px; }
+.lecteur-temps { font-size: .85rem; color: var(--discret); font-variant-numeric: tabular-nums; }
+.lecteur-temps.droite { text-align: right; }
+.lecteur-curseur { border: 0; padding: 0; border-radius: 0;
+  -webkit-appearance: none; appearance: none; width: 100%; height: 44px; margin: 0; padding: 0;
+  background: transparent; cursor: pointer; touch-action: pan-y; --progres: 0%;
+}
+.lecteur-curseur:focus { outline: none; }
+.lecteur-curseur::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--progres), var(--ligne) var(--progres));
+}
+.lecteur-curseur::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%;
+  background: var(--accent); border: 0; box-shadow: 0 0 0 3px var(--carte);
+}
+.lecteur-curseur::-moz-range-track { height: 6px; border-radius: 3px; background: var(--ligne); }
+.lecteur-curseur::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+.lecteur-curseur::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); border: 0; box-shadow: 0 0 0 3px var(--carte); }
+.lecteur-curseur:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--carte), 0 0 0 5px var(--texte); }
+.lecteur-curseur:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--carte), 0 0 0 5px var(--texte); }
+.lecteur-vitesse { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 8px; border: 1px solid var(--ligne); border-radius: 12px; overflow: hidden; }
+.lecteur-vitesse button.vitesse { border-radius: 0; background: transparent; color: var(--discret); min-height: 44px; font-variant-numeric: tabular-nums; }
+.lecteur-vitesse button.vitesse + button.vitesse { border-left: 1px solid var(--ligne); }
+.lecteur-vitesse button.vitesse[aria-pressed="true"] { background: var(--accent-fond); color: var(--accent); }
 .podcast > .meta { margin-top: 8px; }
 .meteo-titre { font-weight: 700; margin-bottom: 4px; }
 .conseil-bloc { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--ligne); }

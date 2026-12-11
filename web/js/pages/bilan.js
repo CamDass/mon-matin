@@ -1,6 +1,7 @@
 // Bilan du matin : lecteur du podcast, météo, actualités, mails, mot du jour, textes complets, bilans précédents.
 import { h, remplir, md, icone, lecteur, lienExterne, dateLocale, dateCourte, heureDe, aujourdhui, vide, quand } from '../ui.js';
 import { api } from '../api.js';
+import { formaterTemps, dureeParlee, VITESSES } from '../lecture.js';
 
 const envoisLu = new Map(); // date → promesse (évite les doublons)
 export function marquerLu(date) {
@@ -259,7 +260,7 @@ export async function afficher(ctx) {
   const zoneBoutons = h('div', { class: 'lecteur' });
   const charger = () => lecteur.charger({ cle: b.date, texte, audioUrl });
   function majBoutons() {
-    if (audioUrl || !texte) return;
+    if (!audioUrl && !texte) return;
     const ici = lecteur.cle === b.date;
     const e = ici ? lecteur.etat : 'arret';
     remplir(zoneBoutons, 
@@ -268,15 +269,80 @@ export async function afficher(ctx) {
       h('button', { type: 'button', class: 'secondaire', disabled: e === 'arret', onclick: () => lecteur.arreter() }, icone('stop', 16), 'Arrêter'),
     );
   }
-  let lecteurAudio = null;
-  if (audioUrl) {
-    // Le fichier audio garde sa position si la lecture vient d'ailleurs.
-    if (lecteur.cle !== b.date) charger();
-    lecteurAudio = lecteur.elementAudio();
-    lecteurAudio.setAttribute('aria-label', 'Podcast du matin');
-    remplir(zoneBoutons, lecteurAudio);
+
+  // Barre de progression et vitesse : construites une fois, mises à jour sur place (jamais reconstruites à chaque tick).
+  const tempsEcoule = h('span', { class: 'lecteur-temps', 'aria-hidden': 'true' }, '0:00');
+  const tempsTotal = h('span', { class: 'lecteur-temps droite', 'aria-hidden': 'true' }, '0:00');
+  const curseur = h('input', { type: 'range', class: 'lecteur-curseur', min: '0', max: '1', step: '1', value: '0', 'aria-label': 'Position dans le podcast' });
+  let glisse = false;
+  let finGlisse = null;
+  const aller = (secondes) => {
+    charger();
+    lecteur.allerA(secondes);
+    rafraichir();
+  };
+  function rafraichir() {
+    const ici = lecteur.cle === b.date;
+    const dur = ici ? lecteur.duree() : audioUrl ? 0 : lecteur.estimerDuree(texte);
+    const pos = glisse ? Number(curseur.value) : ici ? Math.min(lecteur.position(), dur) : 0;
+    const max = Math.max(1, Math.ceil(dur));
+    if (curseur.max !== String(max)) curseur.max = String(max);
+    if (!glisse) curseur.value = String(Math.round(pos));
+    curseur.style.setProperty('--progres', `${Math.min(100, (pos / max) * 100).toFixed(2)}%`);
+    const t1 = formaterTemps(pos);
+    const t2 = formaterTemps(dur);
+    if (tempsEcoule.textContent !== t1) tempsEcoule.textContent = t1;
+    if (tempsTotal.textContent !== t2) tempsTotal.textContent = t2;
+    const parle = `${dureeParlee(pos)} sur ${dureeParlee(dur)}`;
+    if (curseur.getAttribute('aria-valuetext') !== parle) curseur.setAttribute('aria-valuetext', parle);
+    for (const [v, bouton] of boutonsVitesse) {
+      const actif = String(v === lecteur.vitesse);
+      if (bouton.getAttribute('aria-pressed') !== actif) bouton.setAttribute('aria-pressed', actif);
+    }
   }
+  curseur.addEventListener('pointerdown', () => {
+    glisse = true;
+    clearTimeout(finGlisse);
+  });
+  const finDuGeste = () => {
+    clearTimeout(finGlisse);
+    finGlisse = setTimeout(() => { glisse = false; rafraichir(); }, 200); // laisse « change » passer d'abord
+  };
+  curseur.addEventListener('pointerup', finDuGeste);
+  curseur.addEventListener('pointercancel', finDuGeste);
+  curseur.addEventListener('blur', () => { glisse = false; });
+  curseur.addEventListener('input', () => {
+    glisse = true;
+    curseur.style.setProperty('--progres', `${Math.min(100, (Number(curseur.value) / Math.max(1, Number(curseur.max))) * 100).toFixed(2)}%`);
+    tempsEcoule.textContent = formaterTemps(Number(curseur.value));
+    curseur.setAttribute('aria-valuetext', `${dureeParlee(Number(curseur.value))} sur ${dureeParlee(Number(curseur.max))}`);
+  });
+  curseur.addEventListener('change', () => {
+    clearTimeout(finGlisse);
+    glisse = false;
+    aller(Number(curseur.value));
+  });
+  curseur.addEventListener('keydown', (e) => {
+    const pas = { ArrowLeft: -10, ArrowDown: -10, ArrowRight: 10, ArrowUp: 10 }[e.key];
+    if (!pas) return;
+    e.preventDefault(); // les flèches font 10 s (le pas natif serait de 1 s)
+    aller(Math.max(0, Math.min(Number(curseur.value) + pas, Number(curseur.max))));
+  });
+  const boutonsVitesse = VITESSES.map((v) => {
+    const libelle = `${String(v).replace('.', ',')}×`;
+    const bouton = h('button', {
+      type: 'button', class: 'vitesse', 'aria-pressed': 'false',
+      'aria-label': `Vitesse ${String(v).replace('.', ',')} fois`,
+      onclick: () => { lecteur.reglerVitesse(v); rafraichir(); },
+    }, libelle);
+    return [v, bouton];
+  });
+  const zoneBarre = h('div', { class: 'lecteur-barre' }, tempsEcoule, curseur, tempsTotal);
+  const zoneVitesse = h('div', { class: 'lecteur-vitesse', role: 'group', 'aria-label': 'Vitesse de lecture' }, boutonsVitesse.map(([, bouton]) => bouton));
   majBoutons();
+  rafraichir();
+  nettoyages.push(lecteur.abonnerProgres(rafraichir));
+  nettoyages.push(() => clearTimeout(finGlisse));
   nettoyages.push(lecteur.abonner((etat, cle) => {
     if (cle !== b.date) return;
     if (etat === 'lecture') lu();
@@ -330,7 +396,7 @@ export async function afficher(ctx) {
     texte || audioUrl
       ? h('article', { class: 'carte podcast' },
           h('div', { class: 'carte-tete' }, h('h3', {}, 'Podcast du matin'), h('span', { class: 'meta' }, `${nbMots} mots · ${Math.max(1, Math.round(nbMots / 150))} min`)),
-          zoneBoutons,
+          h('div', { class: 'lecteur-bloc' }, zoneBoutons, zoneBarre, zoneVitesse),
           audioUrl ? null : h('p', { class: 'meta' }, 'Lu par la voix française de ton téléphone.'),
         )
       : h('article', { class: 'carte podcast' },
@@ -357,9 +423,8 @@ export async function afficher(ctx) {
 
   return {
     quitter() {
+      // Le moteur partagé garde sa lecture en cours ; la page se désabonne seulement.
       nettoyages.forEach((f) => f());
-      // L'élément audio partagé est retiré de la page mais garde sa lecture en cours.
-      lecteurAudio?.remove();
     },
   };
 }

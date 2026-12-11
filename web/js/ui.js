@@ -1,4 +1,5 @@
 // Outils d'interface : création DOM sûre, Markdown minimal, dates FR, toasts, feuilles modales, lecteur.
+import { creerLecteur } from './lecteur.js';
 
 // ---------------------------------------------------------------- DOM
 // h('a', { href, class, onclick }, enfants…) : jamais d'innerHTML, le texte est inséré tel quel.
@@ -288,113 +289,24 @@ export async function confirmer(texte, { titre = 'Confirmer', ok = 'Supprimer', 
 
 // ---------------------------------------------------------------- Lecteur (fichier audio ou synthèse vocale)
 // Un seul lecteur pour toute l'appli : l'écoute lancée depuis l'accueil continue sur la page Bilan.
-export const lecteur = (() => {
-  let source = null; // { cle, texte, audioUrl }
-  let audio = null;
-  let etat = 'arret'; // 'arret' | 'lecture' | 'pause'
-  let morceaux = [];
-  let i = 0;
-  let jeton = 0;
-  const abonnes = new Set();
-  const definir = (e) => {
-    etat = e;
-    for (const f of abonnes) f(etat, source?.cle);
-  };
-
-  function voixFr() {
-    const voix = speechSynthesis.getVoices().filter((v) => v.lang?.toLowerCase().startsWith('fr'));
-    return voix.find((v) => /fr-FR/i.test(v.lang) && /premium|enhanced|amélioré/i.test(v.name)) || voix.find((v) => /fr-FR/i.test(v.lang)) || voix[0];
-  }
-  function dire(j) {
-    if (j !== jeton || etat === 'arret') return;
-    if (i >= morceaux.length) return definir('arret');
-    const u = new SpeechSynthesisUtterance(morceaux[i]);
+// Le moteur (lecteur.js) ne touche pas au navigateur : on lui fournit ici ce dont il a besoin.
+function voixFr() {
+  const voix = speechSynthesis.getVoices().filter((v) => v.lang?.toLowerCase().startsWith('fr'));
+  return voix.find((v) => /fr-FR/i.test(v.lang) && /premium|enhanced|amélioré/i.test(v.name)) || voix.find((v) => /fr-FR/i.test(v.lang)) || voix[0];
+}
+export const lecteur = creerLecteur({
+  synthese: () => ('speechSynthesis' in window ? speechSynthesis : null),
+  creerEnonce(texte) {
+    const u = new SpeechSynthesisUtterance(texte);
     u.lang = 'fr-FR';
     const v = voixFr();
     if (v) u.voice = v;
-    u.onend = () => {
-      if (j !== jeton) return;
-      i++;
-      dire(j);
-    };
-    u.onerror = (e) => {
-      if (j !== jeton || e.error === 'interrupted' || e.error === 'canceled') return;
-      definir('arret');
-    };
-    speechSynthesis.speak(u);
-  }
-  function elementAudio() {
-    if (!audio) {
-      audio = h('audio', { controls: true, preload: 'none', class: 'audio' });
-      audio.addEventListener('play', () => definir('lecture'));
-      audio.addEventListener('pause', () => etat !== 'arret' && definir('pause'));
-      audio.addEventListener('ended', () => definir('arret'));
-    }
-    if (source?.audioUrl && audio.getAttribute('src') !== source.audioUrl) audio.setAttribute('src', source.audioUrl);
-    return audio;
-  }
-  function arreter() {
-    jeton++;
-    if (audio) {
-      audio.pause();
-      try {
-        audio.currentTime = 0;
-      } catch {}
-    }
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
-    if (etat !== 'arret') definir('arret');
-  }
-  function charger(s) {
-    if (source && source.cle === s.cle && source.audioUrl === s.audioUrl) {
-      source.texte = s.texte;
-      return;
-    }
-    arreter();
-    source = s;
-  }
-  function ecouter() {
-    if (!source) return;
-    if (source.audioUrl) {
-      elementAudio().play().catch(() => toast('Lecture du fichier audio impossible.', { type: 'erreur' }));
-      return;
-    }
-    if (!('speechSynthesis' in window)) return toast("La lecture à voix haute n'est pas disponible sur cet appareil.", { type: 'erreur' });
-    if (etat === 'pause') {
-      speechSynthesis.resume();
-      return definir('lecture');
-    }
-    if (etat === 'lecture') return;
-    // Découpage en paragraphes : iOS coupe les énoncés trop longs.
-    morceaux = String(source.texte || '').split(/\n+/).map((s) => s.trim()).filter(Boolean);
-    i = 0;
-    const j = ++jeton;
-    speechSynthesis.cancel();
-    definir('lecture');
-    dire(j);
-  }
-  function pause() {
-    if (source?.audioUrl) return audio?.pause();
-    if (etat === 'lecture') {
-      speechSynthesis.pause();
-      definir('pause');
-    }
-  }
-  return {
-    charger,
-    ecouter,
-    pause,
-    arreter,
-    basculer: () => (etat === 'lecture' ? pause() : ecouter()),
-    elementAudio,
-    get etat() {
-      return etat;
-    },
-    get cle() {
-      return source?.cle;
-    },
-    abonner(f) {
-      abonnes.add(f);
-      return () => abonnes.delete(f);
-    },
-  };
-})();
+    return u;
+  },
+  creerAudio: () => h('audio', { preload: 'none' }),
+  stockage: {
+    lire: (cle) => localStorage.getItem(cle),
+    ecrire: (cle, valeur) => localStorage.setItem(cle, valeur),
+  },
+  avertir: (message) => toast(message, { type: 'erreur' }),
+});
