@@ -9,28 +9,34 @@ export async function afficher(ctx) {
 
   let etape = 1; // 1 à 3, puis 4 = fin
   let pages = inst.notion?.pages || null;
-  const resume = { notion: !!inst.notion?.configure, claude: !!inst.claude?.connecte, aPropos: !!inst.a_propos?.rempli };
+  const resume = { notion: !!inst.notion?.configure, claude: !!inst.claude?.connecte, aPropos: !!inst.a_propos?.rempli, source: inst.bilan_source || 'appli' };
   let modifierNotion = false;
   let texteAPropos = '';
+
+  // Source « notion » : le bilan est rédigé ailleurs et lu tel quel, « À propos de toi » ne servirait à rien (étape sautée).
+  const bilanNotion = () => resume.source === 'notion';
+  const nombreEtapes = () => (bilanNotion() ? 2 : 3);
 
   const aller = (n) => {
     etape = n;
     rendre();
   };
+  const retour = () => aller(etape === 4 && bilanNotion() ? 2 : etape - 1);
 
   function indicateur() {
-    const n = Math.min(etape, 3);
+    const total = nombreEtapes();
+    const n = Math.min(etape, total);
     return h('div', { class: 'ins-indicateur' },
-      h('p', { class: 'ins-etape' }, `Étape ${n}/3`),
+      h('p', { class: 'ins-etape' }, `Étape ${n}/${total}`),
       h('ol', { class: 'ins-points', 'aria-hidden': 'true' },
-        [1, 2, 3].map((i) => h('li', { class: i < n || etape === 4 ? 'fait' : i === n ? 'actuel' : '' }))));
+        Array.from({ length: total }, (_, k) => k + 1).map((i) => h('li', { class: i < n || etape === 4 ? 'fait' : i === n ? 'actuel' : '' }))));
   }
 
   function cadre(titre, ...contenu) {
     return h('div', { class: 'ins' },
       h('div', { class: 'ins-haut' },
         etape > 1
-          ? h('button', { type: 'button', class: 'btn-retour', onclick: () => aller(etape - 1) }, icone('retour', 20), 'Retour')
+          ? h('button', { type: 'button', class: 'btn-retour', onclick: retour }, icone('retour', 20), 'Retour')
           : h('span'),
         indicateur()),
       h('h1', { class: 'ins-titre', id: 'ins-titre', tabindex: '-1' }, titre),
@@ -51,9 +57,10 @@ export async function afficher(ctx) {
         ]
       : [
           formulaireNotion({
-            onSucces: (p, erreurs) => {
+            onSucces: (p, erreurs, source) => {
               pages = p;
               resume.notion = true;
+              if (source) resume.source = source;
               modifierNotion = false;
               rendre();
               if (erreurs?.length) toast(erreurs.join(' '));
@@ -69,16 +76,19 @@ export async function afficher(ctx) {
   // ------------------------------------------------ Étape 2 : Claude
   function etape2() {
     const pied = h('div');
+    const suite = () => aller(bilanNotion() ? 4 : 3); // source Notion : pas d'étape « À propos de toi »
     const majPied = () => remplir(pied,
       resume.claude ? null : h('div', { class: 'bandeau attention', role: 'status' },
-        h('strong', {}, 'Sans Claude, pas de bilan du matin'),
+        h('strong', {}, bilanNotion() ? 'Sans Claude, l’assistant des notes ne marche pas' : 'Sans Claude, pas de bilan du matin'),
         'Tu peux continuer et le connecter plus tard dans Réglages.'),
       h('div', { class: 'ins-actions' },
-        h('button', { type: 'button', class: resume.claude ? '' : 'secondaire', onclick: () => aller(3) }, resume.claude ? 'Continuer' : 'Plus tard')));
+        h('button', { type: 'button', class: resume.claude ? '' : 'secondaire', onclick: suite }, resume.claude ? 'Continuer' : 'Plus tard')));
     majPied();
     const panneau = panneauClaude({ onChange: (e) => { resume.claude = !!e.connecte; majPied(); } });
     return cadre('Connecte Claude',
-      h('p', { class: 'ins-intro' }, 'C’est Claude qui rédige ton bilan chaque matin. Ton abonnement Claude suffit, pas besoin de clé d’API.'),
+      h('p', { class: 'ins-intro' }, bilanNotion()
+        ? 'Claude sert à l’assistant qui traite tes notes. Ton bilan du matin, lui, est lu dans Notion. Ton abonnement Claude suffit, pas besoin de clé d’API.'
+        : 'C’est Claude qui rédige ton bilan chaque matin. Ton abonnement Claude suffit, pas besoin de clé d’API.'),
       panneau, pied);
   }
 
@@ -128,8 +138,11 @@ export async function afficher(ctx) {
     return cadre('Tout est prêt',
       h('ul', { class: 'ins-recap' },
         ligne(resume.notion, 'Notion est connecté.', 'Notion : à relier dans Réglages.'),
-        ligne(resume.claude, 'Claude est connecté.', 'Claude : à connecter dans Réglages, sans lui il n’y aura pas de bilan.'),
-        ligne(resume.aPropos, 'Ton texte « À propos de toi » est enregistré.', 'À propos de toi : à écrire dans Réglages.')),
+        bilanNotion() ? ligne(true, 'Bilans trouvés dans Notion : ils sont lus tels quels.', '') : null,
+        ligne(resume.claude, 'Claude est connecté.', bilanNotion()
+          ? 'Claude : à connecter dans Réglages, sans lui l’assistant des notes ne marche pas.'
+          : 'Claude : à connecter dans Réglages, sans lui il n’y aura pas de bilan.'),
+        bilanNotion() ? null : ligne(resume.aPropos, 'Ton texte « À propos de toi » est enregistré.', 'À propos de toi : à écrire dans Réglages.')),
       h('div', { class: 'ins-actions' }, bouton));
   }
 

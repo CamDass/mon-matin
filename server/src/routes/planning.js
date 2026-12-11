@@ -1,9 +1,9 @@
 // /api/planning, /api/planning/travail, /api/vacances, /api/evenements, /api/agenda/rafraichir
-import { nouvelId } from '../db.js';
 import { dateLocale, enMinutes, estDate } from '../dates.js';
 import { ErreurHttp, reponse } from '../router.js';
 import * as v from '../valider.js';
-import { calculerJours, enregistrerTravail, evenementSortie } from '../planning.js';
+import { ajouterVacances, calculerJours, enregistrerTravail } from '../planning.js';
+import { fournisseurAgenda } from '../agenda-ecriture.js';
 import { listerVacances } from '../modeles.js';
 
 const err = (m) => new ErreurHttp(400, m);
@@ -17,7 +17,7 @@ export function enregistrer(r) {
     const brut = query.get('jours');
     const jours = brut === null || brut === '' ? 7 : Number(brut);
     if (!Number.isInteger(jours) || jours < 1 || jours > 31) throw err('« jours » doit être un entier entre 1 et 31');
-    const res = calculerJours(db, debut, jours);
+    const res = calculerJours(db, debut, jours, dateLocale(maintenant));
     return { a_jour_jusqu_au: res.aJour, jours: res.jours };
   });
 
@@ -59,11 +59,8 @@ export function enregistrer(r) {
     v.objet(corps);
     const debut = v.date(corps.debut, 'debut', { requis: true });
     const fin = v.date(corps.fin, 'fin', { requis: true });
-    if (fin < debut) throw err('« fin » doit être le même jour ou après « debut »');
-    const libelle = v.texte(corps.libelle, 'libelle', { max: 100 }) ?? 'Vacances';
-    const id = nouvelId('vac');
-    db.prepare('INSERT INTO vacances (id, debut, fin, libelle) VALUES (?, ?, ?, ?)').run(id, debut, fin, libelle);
-    return reponse(201, { id, debut, fin, libelle });
+    const libelle = v.texte(corps.libelle, 'libelle', { max: 100 }) ?? undefined;
+    return reponse(201, ajouterVacances(db, { debut, fin, libelle }));
   });
 
   r.delete('/api/vacances/:id', ({ db, params }) => {
@@ -73,35 +70,34 @@ export function enregistrer(r) {
   });
 
   // ------------------------------------------------------------ Événements
-  r.post('/api/evenements', ({ db, corps }) => {
+  // Création et suppression passent par le fournisseur d'agenda (Google si configuré, sinon l'appli).
+  r.post('/api/evenements', async ({ db, corps, app }) => {
     v.objet(corps);
-    const titre = v.texte(corps.titre, 'titre', { requis: true, max: 200 });
-    const date = v.date(corps.date, 'date', { requis: true });
-    let debut = v.heure(corps.debut, 'debut') ?? null;
-    let fin = v.heure(corps.fin, 'fin') ?? null;
-    const lieu = v.texte(corps.lieu, 'lieu', { max: 200 }) ?? null;
-    let touteJournee = v.booleen(corps.toute_journee, 'toute_journee');
-    if (touteJournee === undefined) touteJournee = !debut;
-    if (touteJournee) {
-      debut = null;
-      fin = null;
-    } else {
-      if (!debut) throw err('« debut » est obligatoire si l\'événement n\'est pas sur toute la journée');
-      if (fin && enMinutes(fin) <= enMinutes(debut)) throw err('« fin » doit être après « debut »');
-    }
-    const id = nouvelId('evt');
-    db.prepare(`INSERT INTO evenements (id, titre, date, debut, fin, toute_journee, lieu, source)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'manuel')`).run(id, titre, date, debut, fin, touteJournee ? 1 : 0, lieu);
-    return reponse(201, evenementSortie(db.prepare('SELECT * FROM evenements WHERE id = ?').get(id)));
+    const agenda = fournisseurAgenda(db, undefined, { google: () => app.clientGoogle() });
+    return reponse(201, await agenda.creer({
+      duree_defaut: false, // l'agenda de l'appli garde un événement sans fin (Google, lui, impose 1 h)
+      titre: v.texte(corps.titre, 'titre', { requis: true, max: 200 }),
+      date: v.date(corps.date, 'date', { requis: true }),
+      debut: v.heure(corps.debut, 'debut') ?? null,
+      fin: v.heure(corps.fin, 'fin') ?? null,
+      lieu: v.texte(corps.lieu, 'lieu', { max: 200 }) ?? null,
+      toute_journee: v.booleen(corps.toute_journee, 'toute_journee'),
+    }));
   });
 
-  r.delete('/api/evenements/:id', ({ db, params }) => {
-    const e = db.prepare('SELECT source FROM evenements WHERE id = ?').get(params.id);
-    if (!e) throw new ErreurHttp(404, 'événement introuvable');
-    if (e.source !== 'manuel') throw err('seuls les événements ajoutés à la main peuvent être supprimés');
-    db.prepare('DELETE FROM evenements WHERE id = ?').run(params.id);
+  r.delete('/api/evenements/:id', async ({ db, params, app }) => {
+    const agenda = fournisseurAgenda(db, undefined, { google: () => app.clientGoogle() });
+    await agenda.supprimer(params.id);
     return { ok: true };
   });
 
-  r.post('/api/agenda/rafraichir', async ({ app }) => app.rafraichirAgenda());
+  // Relit les flux iCal et, si Google est configuré, Google Agenda.
+  r.post('/api/agenda/rafraichir', async ({ app }) => {
+    const ics = await app.rafraichirAgenda();
+    if (!app.googleConfigure()) return ics;
+    const g = await app.synchroniserGoogle();
+    if (!g) return ics;
+    const erreurs = [...(app.config.icsUrls.length ? ics.erreurs : []), ...g.erreurs];
+    return { ok: true, evenements: (app.config.icsUrls.length ? ics.evenements : 0) + g.nombre, erreurs };
+  });
 }

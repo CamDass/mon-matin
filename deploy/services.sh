@@ -11,7 +11,7 @@ RW="$DONNEES"
 for d in bilans audio sauvegardes; do
   [ -L "$DONNEES/$d" ] && RW="$RW $(readlink -f "$DONNEES/$d")"
 done
-for u in mon-matin.service mon-matin-sauvegarde.service; do
+for u in mon-matin.service mon-matin-sauvegarde.service mon-matin-maj.service mon-matin-maj.path; do
   sed -e "s#@APP@#${APP}#g" -e "s#@DONNEES_RW@#${RW}#g" -e "s#@DONNEES@#${DONNEES}#g" -e "s#@UTILISATEUR@#${UTILISATEUR}#g" \
     "$APP/deploy/$u" > "/etc/systemd/system/$u"
 done
@@ -20,3 +20,5 @@ cp "$APP/deploy/mon-matin-sauvegarde.timer" /etc/systemd/system/
 systemctl disable --now mon-matin-bilan.timer >/dev/null 2>&1 || true
 rm -f /etc/systemd/system/mon-matin-bilan.service /etc/systemd/system/mon-matin-bilan.timer
 systemctl daemon-reload
+# Bouton « Mise à jour » de l'appli : l'unité .path surveille maj.demande dans le dossier des données.
+systemctl enable --now mon-matin-maj.path

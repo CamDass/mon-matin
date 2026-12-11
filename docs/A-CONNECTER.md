@@ -4,13 +4,13 @@ L'appli tourne dès l'installation (avec `--demo`, sur des données fictives). V
 
 | # | Quoi | Comment | État |
 |---|---|---|---|
-| 1 | **Conteneur + Tailscale** | `deploy/install.sh --config … --kron …` sur un LXC Debian vierge ; ouvrir le lien Tailscale affiché | prêt |
+| 1 | **Conteneur + Tailscale** | `deploy/install.sh --config …` sur un LXC Debian vierge ; ouvrir le lien Tailscale affiché | prêt |
 | 2 | **Ton compte seulement** | ton login Tailscale dans `MONMATIN_LOGINS` | 1 ligne |
 | 3 | **Notion** | notion.so/profile/integrations → nouvelle intégration interne → « Secret » dans `MONMATIN_NOTION_TOKEN`. Partage avec l'intégration une page parente (ex. « Mon matin ») ou tes pages existantes (••• → Connexions). Puis `node /opt/mon-matin/deploy/notion-init.mjs --env /etc/mon-matin/env` : il vérifie les pages configurées, reprend celles du même nom et **crée celles qui manquent** au bon format (voir `docs/DEPLOIEMENT.md`) | script prêt |
 | 4 | **Claude (bilan du matin)** | sur ton PC : `claude setup-token` (abonnement) → `CLAUDE_CODE_OAUTH_TOKEN` | prêt |
 | 5 | **Voice Studio** | `deploy/voicestudio.sh` sur une autre VM/LXC → recopier `MONMATIN_VOIX_URL` et `MONMATIN_VOIX_CLE` ; accepter toi-même la licence du modèle | prêt, réglage de la voix en cours |
 | 6 | **Voix de l'assistant** | `voix/preset.json` (dépôt) ; tant qu'il manque, pas d'audio et le téléphone lit le bilan | en cours |
-| 7 | **Google Agenda (lecture)** | Google Agenda → Paramètres de l'agenda → « Adresse secrète au format iCal » → `MONMATIN_ICS_URLS` (plusieurs agendas séparés par des virgules) | prêt |
+| 7 | **Google Agenda (lecture et écriture)** | Réglages → « Google Agenda » : console.cloud.google.com → nouveau projet → activer « Google Calendar API » → IAM et administration → Comptes de service → créer → Clés → Ajouter une clé JSON → la coller dans l'appli, indiquer l'agenda principal (ton adresse Gmail), puis **partager chaque agenda avec l'adresse du compte de service** (droit « Apporter des modifications aux événements »). Agendas Travail et Cours facultatifs. Ancienne méthode en lecture seule : l'adresse secrète iCal dans `MONMATIN_ICS_URLS` | prêt |
 | 8 | **Vider la démo** | une fois Notion branché : `systemctl stop mon-matin`, supprimer `/var/lib/mon-matin/mon-matin.db*`, `systemctl start mon-matin` | — |
 | 9 | **HDD** | montage Proxmox + `install.sh --archives /mnt/archives` (archives des bilans, audio, sauvegardes) | prêt |
 | 10 | **Ancienne routine** | la tâche planifiée « Bilan du matin » sur ton PC continue de tourner ; à couper par toi quand le conteneur a fait ses preuves | ta décision |

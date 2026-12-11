@@ -1,6 +1,7 @@
 // Calcul du planning : cours fixes, vacances, travail, événements, créneaux libres, charge,
 // statut actuel et prochains éléments.
-import { ecrireParametre, lireParametre, transaction } from './db.js';
+import { ecrireParametre, lireParametre, nouvelId, transaction } from './db.js';
+import { ErreurHttp } from './router.js';
 import {
   ajouterJours, dateLocale, enHeure, enMinutes, instantLocal, jourSemaine, JOURS, libelleDans,
   libelleDate, libelleHeure, minutesDuJour,
@@ -48,8 +49,80 @@ export function evenementSortie(l) {
   };
 }
 
+const err400 = (m) => new ErreurHttp(400, m);
+
+/** Règles horaires d'un nouvel événement (communes aux fournisseurs). → { debut, fin, touteJournee } */
+export function horaireEvenement({ debut = null, fin = null, toute_journee }) {
+  const touteJournee = toute_journee === undefined ? !debut : toute_journee;
+  if (touteJournee) return { debut: null, fin: null, touteJournee: true };
+  if (!debut) throw err400("« debut » est obligatoire si l'événement n'est pas sur toute la journée");
+  if (fin && enMinutes(fin) <= enMinutes(debut)) throw err400('« fin » doit être après « debut »');
+  return { debut, fin, touteJournee: false };
+}
+
+/** Horaire d'une ligne après déplacement (la durée est conservée si seul le début change). → { date, debut, fin, toute_journee } */
+export function horaireDeplace(l, { date, debut, fin }) {
+  const nouveau = { date: date ?? l.date, debut: l.debut, fin: l.fin, toute_journee: l.toute_journee };
+  if (debut) {
+    const duree = l.debut && l.fin ? enMinutes(l.fin) - enMinutes(l.debut) : null;
+    nouveau.debut = debut;
+    nouveau.fin = fin ?? (duree && duree > 0 ? enHeure(enMinutes(debut) + duree) : null);
+    nouveau.toute_journee = 0;
+  } else if (fin) {
+    nouveau.fin = fin;
+  }
+  if (!nouveau.toute_journee && nouveau.fin && enMinutes(nouveau.fin) <= enMinutes(nouveau.debut)) throw err400('« fin » doit être après « debut »');
+  return nouveau;
+}
+
+/** Filtres SQL des lectures d'événements : un événement d'un flux ICS déjà présent dans Google (même UID, même jour) n'apparaît qu'une fois. */
+export const SQL_SANS_DOUBLON_ICS = `NOT (source = 'ics' AND uid IS NOT NULL AND EXISTS
+  (SELECT 1 FROM evenements g WHERE g.source = 'google' AND g.uid = evenements.uid AND g.date = evenements.date))`;
+/** Les événements horaires des agendas travail / cours sont des plages du planning, pas des événements. */
+export const SQL_PAS_UNE_PLAGE = "NOT (genre <> 'evenement' AND toute_journee = 0 AND debut IS NOT NULL)";
+
+/** Ajoute un événement manuel (valeurs déjà nettoyées) ; règles horaires communes à la route et à l'assistant. */
+export function creerEvenement(db, { titre, date, debut = null, fin = null, toute_journee, lieu = null }) {
+  const h = horaireEvenement({ debut, fin, toute_journee });
+  debut = h.debut;
+  fin = h.fin;
+  const touteJournee = h.touteJournee;
+  const id = nouvelId('evt');
+  db.prepare(`INSERT INTO evenements (id, titre, date, debut, fin, toute_journee, lieu, source)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'manuel')`).run(id, titre, date, debut, fin, touteJournee ? 1 : 0, lieu);
+  return evenementSortie(db.prepare('SELECT * FROM evenements WHERE id = ?').get(id));
+}
+
+/** Supprime un événement ajouté à la main (les autres viennent d'un flux : 400). */
+export function supprimerEvenement(db, id) {
+  const e = db.prepare('SELECT source FROM evenements WHERE id = ?').get(id);
+  if (!e) throw new ErreurHttp(404, 'événement introuvable');
+  if (e.source !== 'manuel') throw err400('seuls les événements ajoutés à la main peuvent être supprimés');
+  db.prepare('DELETE FROM evenements WHERE id = ?').run(id);
+}
+
+/** Déplace un événement manuel : nouvelle date et/ou nouvel horaire (la durée est conservée si seul le début change). */
+export function deplacerEvenement(db, id, { date, debut, fin }) {
+  const l = db.prepare('SELECT * FROM evenements WHERE id = ?').get(id);
+  if (!l) throw new ErreurHttp(404, 'événement introuvable');
+  if (l.source !== 'manuel') throw err400('seuls les événements ajoutés à la main peuvent être déplacés');
+  const nouveau = horaireDeplace(l, { date, debut, fin });
+  db.prepare('UPDATE evenements SET date = ?, debut = ?, fin = ?, toute_journee = ? WHERE id = ?')
+    .run(nouveau.date, nouveau.debut, nouveau.fin, nouveau.toute_journee, id);
+  return evenementSortie(db.prepare('SELECT * FROM evenements WHERE id = ?').get(id));
+}
+
+/** Ajoute une période de vacances. */
+export function ajouterVacances(db, { debut, fin, libelle }) {
+  if (fin < debut) throw err400('« fin » doit être le même jour ou après « debut »');
+  const id = nouvelId('vac');
+  libelle ??= 'Vacances';
+  db.prepare('INSERT INTO vacances (id, debut, fin, libelle) VALUES (?, ?, ?, ?)').run(id, debut, fin, libelle);
+  return { id, debut, fin, libelle };
+}
+
 /** Charge en une fois tout ce qu'il faut pour calculer les jours [debut, fin]. */
-export function chargerContexte(db, debut, fin) {
+export function chargerContexte(db, debut, fin, aujourdhui = dateLocale()) {
   const plages = db.prepare('SELECT date, debut, fin, libelle FROM travail_plages WHERE date BETWEEN ? AND ? ORDER BY date, debut')
     .all(debut, fin);
   const travail = new Map();
@@ -62,15 +135,38 @@ export function chargerContexte(db, debut, fin) {
   const repos = new Set(db.prepare('SELECT date FROM travail_repos WHERE date BETWEEN ? AND ?').all(debut, fin).map((r) => r.date));
   const inconnus = new Set(db.prepare('SELECT date FROM travail_inconnu WHERE date BETWEEN ? AND ?').all(debut, fin).map((r) => r.date));
   const evenements = new Map();
-  const lignes = db.prepare(`SELECT * FROM evenements WHERE date BETWEEN ? AND ?
+  const lignes = db.prepare(`SELECT * FROM evenements WHERE date BETWEEN ? AND ? AND ${SQL_SANS_DOUBLON_ICS}
     ORDER BY date, toute_journee DESC, debut, titre`).all(debut, fin);
+  const coursGoogle = new Map();
+  const travailGoogle = new Map();
   for (const l of lignes) {
+    if (l.genre !== 'evenement' && !l.toute_journee && l.debut) {
+      const cible = l.genre === 'cours' ? coursGoogle : travailGoogle;
+      if (!cible.has(l.date)) cible.set(l.date, []);
+      const plage = { debut: l.debut, fin: l.fin ?? enHeure(enMinutes(l.debut) + DUREE_EVENEMENT_DEFAUT), libelle: l.titre };
+      if (l.lieu) plage.lieu = l.lieu;
+      cible.get(l.date).push(plage);
+      continue;
+    }
     if (!evenements.has(l.date)) evenements.set(l.date, []);
     evenements.get(l.date).push(evenementSortie(l));
   }
+  // Dernier jour couvert par chaque agenda (même hors de la fenêtre demandée) ; seulement s'il n'est pas dans le passé.
+  const horizon = (genre) => {
+    const d = db.prepare("SELECT MAX(date) AS d FROM evenements WHERE source = 'google' AND genre = ? AND toute_journee = 0 AND debut IS NOT NULL").get(genre).d;
+    return d && d >= aujourdhui ? d : null;
+  };
+  const aJour = lireAJour(db);
+  const travailJusquAu = horizon('travail');
   return {
+    aujourdhui,
+    coursGoogle,
+    travailGoogle,
+    coursJusquAu: horizon('cours'),
+    travailJusquAu,
+    aJourEffectif: travailJusquAu && (!aJour || travailJusquAu > aJour) ? travailJusquAu : aJour,
     cours: lireCours(db),
-    aJour: lireAJour(db),
+    aJour,
     vacances: db.prepare('SELECT debut, fin FROM vacances WHERE fin >= ? AND debut <= ?').all(debut, fin),
     travail,
     repos,
@@ -136,11 +232,18 @@ function intervalleEvenement(e) {
 /** Calcule un JourPlanning. */
 export function calculerJour(ctx, date) {
   const vacances = ctx.vacances.some((v) => v.debut <= date && date <= v.fin);
-  const cours = vacances ? [] : (ctx.cours[JOURS[jourSemaine(date)]] ?? []).map((p) => ({ ...p }));
+  // Agenda Google « cours » : de aujourd'hui à son dernier événement, il remplace les cours fixes (et les vacances n'y changent rien).
+  const coursDeGoogle = !!ctx.coursJusquAu && date >= ctx.aujourdhui && date <= ctx.coursJusquAu;
+  const cours = coursDeGoogle
+    ? (ctx.coursGoogle.get(date) ?? []).map((p) => ({ ...p }))
+    : vacances ? [] : (ctx.cours[JOURS[jourSemaine(date)]] ?? []).map((p) => ({ ...p }));
 
   let travailStatut;
   let travail = [];
-  if (!ctx.aJour || date > ctx.aJour || ctx.inconnus?.has(date)) {
+  if (ctx.travailJusquAu && date >= ctx.aujourdhui && date <= ctx.travailJusquAu) {
+    travail = (ctx.travailGoogle.get(date) ?? []).map((p) => ({ ...p }));
+    travailStatut = travail.length ? 'connu' : 'repos';
+  } else if (!ctx.aJour || date > ctx.aJour || ctx.inconnus?.has(date)) {
     travailStatut = 'inconnu';
   } else if (ctx.repos.has(date)) {
     travailStatut = 'repos';
@@ -184,22 +287,29 @@ export function calculerJour(ctx, date) {
 }
 
 /** Jours [debut, debut + n - 1]. */
-export function calculerJours(db, debut, n) {
+export function calculerJours(db, debut, n, aujourdhui = dateLocale()) {
   const fin = ajouterJours(debut, n - 1);
-  const ctx = chargerContexte(db, debut, fin);
+  const ctx = chargerContexte(db, debut, fin, aujourdhui);
   const jours = [];
   for (let i = 0; i < n; i++) jours.push(calculerJour(ctx, ajouterJours(debut, i)));
-  return { aJour: ctx.aJour, jours };
+  return { aJour: ctx.aJourEffectif, jours };
 }
 
 // ---------------------------------------------------------------------------
 // Statut actuel
 
+/** Titre d'une plage s'il apporte quelque chose (pas « Cours » ni « Travail »), sinon null. */
+function titreUtile(p) {
+  const t = String(p.libelle ?? '').trim();
+  const nu = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return t && nu !== 'cours' && nu !== 'travail' ? t : null;
+}
+
 /** Activités datées d'un jour : cours, travail, événements horaires. */
 function activites(jour) {
   const liste = [];
-  for (const p of jour.cours) liste.push({ type: 'cours', nom: 'cours', debut: enMinutes(p.debut), fin: enMinutes(p.fin), trajet: true });
-  for (const p of jour.travail) liste.push({ type: 'travail', nom: 'travail', debut: enMinutes(p.debut), fin: enMinutes(p.fin), trajet: true });
+  for (const p of jour.cours) liste.push({ type: 'cours', nom: 'cours', titre: titreUtile(p), lieu: p.lieu ?? null, debut: enMinutes(p.debut), fin: enMinutes(p.fin), trajet: true });
+  for (const p of jour.travail) liste.push({ type: 'travail', nom: 'travail', titre: titreUtile(p), lieu: p.lieu ?? null, debut: enMinutes(p.debut), fin: enMinutes(p.fin), trajet: true });
   for (const e of jour.evenements) {
     const i = intervalleEvenement(e);
     if (i) liste.push({ type: 'evenement', nom: e.titre, debut: i[0], fin: i[1], trajet: false });
@@ -234,7 +344,7 @@ export function statutActuel(jour, demain, maintenant) {
   let jusqua;
   if (enCours) {
     type = enCours.type;
-    libelle = type === 'evenement' ? enCours.nom : LIBELLES[type];
+    libelle = type === 'evenement' ? enCours.nom : `${LIBELLES[type]}${enCours.titre ? ` · ${enCours.titre}` : ''}`;
     depuis = enCours.debut;
     jusqua = enCours.fin;
   } else if (trajet) {
@@ -312,8 +422,8 @@ export function prochainsElements(jours, maintenant, max = 6) {
   const items = [];
   const ordre = { cours: 0, travail: 1, evenement: 2 };
   for (const j of jours) {
-    for (const p of j.cours) items.push({ type: 'cours', titre: p.libelle || 'Cours', date: j.date, debut: p.debut, fin: p.fin, lieu: null });
-    for (const p of j.travail) items.push({ type: 'travail', titre: p.libelle || 'Travail', date: j.date, debut: p.debut, fin: p.fin, lieu: null });
+    for (const p of j.cours) items.push({ type: 'cours', titre: p.libelle || 'Cours', date: j.date, debut: p.debut, fin: p.fin, lieu: p.lieu ?? null });
+    for (const p of j.travail) items.push({ type: 'travail', titre: p.libelle || 'Travail', date: j.date, debut: p.debut, fin: p.fin, lieu: p.lieu ?? null });
     for (const e of j.evenements) {
       items.push({ type: 'evenement', titre: e.titre, date: j.date, debut: e.toute_journee ? null : e.debut, fin: e.toute_journee ? null : e.fin, lieu: e.lieu ?? null });
     }

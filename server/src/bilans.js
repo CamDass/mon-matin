@@ -4,6 +4,7 @@ import path from 'node:path';
 import { transaction } from './db.js';
 import { estDate, estHeure, iso } from './dates.js';
 import { ErreurHttp } from './router.js';
+import { accrocheMeteo, decouperBilan } from './bilan-rubriques.js';
 
 const err = (m) => new ErreurHttp(400, m);
 
@@ -12,8 +13,31 @@ export function compterMots(texte) {
   return String(texte ?? '').split(/\s+/).filter(Boolean).length;
 }
 
+/**
+ * Bilan lu dans Notion : texte sans balises + rubriques + « à venir », calculés à la lecture (le texte stocké reste brut).
+ * null pour les autres bilans, ou si la page n'a ni texte ni sujets.
+ */
+export function lectureNotion(bilan) {
+  if (bilan?.source !== 'notion') return null;
+  const texte = typeof bilan.podcast?.texte === 'string' ? bilan.podcast.texte : '';
+  const sujets = bilan.notion?.sujets;
+  const annonces = bilan.notion?.annonces;
+  if (!texte.trim() && !sujets?.length && !annonces?.length) return null;
+  return decouperBilan({ texte, sujets, annonces, annee: Number(String(bilan.date ?? '').slice(0, 4)) || undefined });
+}
+
+/** Texte à lire à voix haute : sans balises pour un bilan Notion, tel quel sinon ; null s'il n'y en a pas. */
+export function texteLu(bilan) {
+  if (typeof bilan?.podcast?.texte !== 'string' || !bilan.podcast.texte) return null;
+  return lectureNotion(bilan)?.texteLu ?? bilan.podcast.texte;
+}
+
 /** Phrase d'accroche : « 4 à 9 °C, couvert. 3 éléments à valider. » */
 export function accroche(bilan) {
+  if (bilan.source === 'notion' && bilan.podcast?.texte) {
+    const meteo = accrocheMeteo(lectureNotion(bilan)?.rubriques);
+    if (meteo) return meteo;
+  }
   if (typeof bilan.accroche === 'string' && bilan.accroche.trim()) return bilan.accroche.trim();
   const morceaux = [];
   const m = bilan.meteo;
@@ -36,6 +60,7 @@ export function motDuJour(bilan) {
 }
 
 export function nombreMots(bilan) {
+  if (bilan.source === 'notion' && bilan.podcast?.texte) return compterMots(texteLu(bilan));
   if (Number.isInteger(bilan.podcast?.mots)) return bilan.podcast.mots;
   return bilan.podcast?.texte ? compterMots(bilan.podcast.texte) : null;
 }
@@ -62,6 +87,14 @@ export function bilanSortie(ligne, dossierDonnees) {
   const audio = fichierAudio(dossierDonnees, ligne.date);
   if (audio) {
     bilan.podcast = { ...(bilan.podcast ?? {}), audio_url: `/audio/${audio}` };
+  }
+  const lecture = lectureNotion(bilan);
+  if (lecture) {
+    if (lecture.texteLu) bilan.podcast = { ...(bilan.podcast ?? {}), texte: lecture.texteLu, mots: compterMots(lecture.texteLu) };
+    if (lecture.rubriques.length) bilan.rubriques = lecture.rubriques;
+    if (lecture.venir.length) bilan.venir = lecture.venir;
+    const meteo = lecture.texteLu ? accrocheMeteo(lecture.rubriques) : null;
+    if (meteo) bilan.accroche = meteo;
   }
   bilan.lu_le = ligne.lu_le ?? null;
   return bilan;

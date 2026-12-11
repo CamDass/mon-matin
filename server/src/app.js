@@ -9,6 +9,8 @@ import { ErreurHttp, lireCorpsJson, Routeur } from './router.js';
 import { resoudreChemin, servirFichier } from './statique.js';
 import { rafraichirAgenda } from './agenda.js';
 import { clientNotion } from './notion.js';
+import { clientGoogle } from './google.js';
+import { synchroniserGoogle } from './synchro-google.js';
 import { pousserTaches, synchroniserNotion } from './synchro-notion.js';
 import * as accueil from './routes/accueil.js';
 import * as bilans from './routes/bilans.js';
@@ -18,9 +20,13 @@ import * as validations from './routes/validations.js';
 import * as notes from './routes/notes.js';
 import * as installation from './routes/installation.js';
 import * as reglagesRoutes from './routes/reglages.js';
+import * as majRoutes from './routes/maj.js';
+import { creerMaj } from './maj.js';
 import { creerReglages } from './reglages.js';
 import { creerClaude } from './claude.js';
 import { creerBilan } from './bilan-quotidien.js';
+import { creerSynchroBilans } from './bilans-notion.js';
+import { creerAssistantNote } from './assistant/index.js';
 
 export const EN_TETES_SECURITE = {
   'X-Content-Type-Options': 'nosniff',
@@ -32,6 +38,7 @@ export const EN_TETES_SECURITE = {
 
 const INTERVALLE_ICS_MS = 15 * 60 * 1000;
 const INTERVALLE_NOTION_MS = 10 * 60 * 1000;
+const INTERVALLE_GOOGLE_MS = 5 * 60 * 1000;
 const AVEC_CORPS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /** Comparaison en temps constant (via empreintes de même longueur). */
@@ -60,13 +67,15 @@ export function creerApp(config) {
   fs.mkdirSync(path.join(config.dossierDonnees, 'bilans'), { recursive: true });
 
   const routeur = new Routeur();
-  for (const m of [accueil, bilans, projets, planning, validations, notes, installation, reglagesRoutes]) m.enregistrer(routeur);
+  for (const m of [accueil, bilans, projets, planning, validations, notes, installation, reglagesRoutes, majRoutes]) m.enregistrer(routeur);
 
   const reglages = creerReglages(db, config);
   const etat = {
     derniersErreursIcs: [], dernierRafraichissement: null, minuterie: null, enCours: null,
     notion: null, minuterieNotion: null, notionEnCours: null,
+    google: null, minuterieGoogle: null, googleEnCours: null,
   };
+  let cacheGoogle = null; // { cle, client } : le jeton Google reste en mémoire entre deux appels
 
   const app = {
     db,
@@ -77,6 +86,42 @@ export function creerApp(config) {
     reglages,
     /** Client Notion (le fetch peut être simulé par config.fetch dans les tests). */
     clientNotion: (jeton) => clientNotion(jeton, config.fetch ? { fetch: config.fetch } : {}),
+    /** Client Google Calendar d'après les réglages effectifs (null si aucune clé), réutilisé tant que la clé ne change pas. */
+    clientGoogle() {
+      const g = reglages.google();
+      if (!g) return null;
+      const cle = `${g.client_email}\n${g.private_key}`;
+      if (cacheGoogle?.cle !== cle) cacheGoogle = { cle, client: clientGoogle(g, config.fetch ? { fetch: config.fetch } : {}) };
+      return cacheGoogle.client;
+    },
+    /** Vrai si au moins un agenda Google est configuré avec une clé. */
+    googleConfigure() {
+      const g = reglages.google();
+      return !!(g && (g.agendas.principal || g.agendas.travail || g.agendas.cours));
+    },
+    /** Synchro Google Agenda (une seule à la fois). → { le, ok, erreurs, nombre, agendas } ; null si Google n'est pas configuré. */
+    async synchroniserGoogle() {
+      if (etat.googleEnCours) return etat.googleEnCours;
+      const g = reglages.google();
+      if (!g || !app.googleConfigure()) return null;
+      etat.googleEnCours = synchroniserGoogle(db, g, app.clientGoogle(), { maintenant: config.horlogeGoogle?.() ?? new Date() })
+        .then((r) => {
+          etat.google = r;
+          if (r.erreurs.length && config.journal) console.error(`google : ${r.erreurs.join(' ; ')}`);
+          return r;
+        })
+        .finally(() => { etat.googleEnCours = null; });
+      return etat.googleEnCours;
+    },
+    /** (Re)démarre la synchro Google toutes les 5 min d'après les réglages effectifs (sans redémarrage). */
+    relancerGoogle() {
+      if (etat.minuterieGoogle) clearInterval(etat.minuterieGoogle);
+      etat.minuterieGoogle = null;
+      if (!serveur.listening || !config.rafraichissementGoogle || !app.googleConfigure()) return;
+      app.synchroniserGoogle().catch(() => {});
+      etat.minuterieGoogle = setInterval(() => app.synchroniserGoogle().catch(() => {}), INTERVALLE_GOOGLE_MS);
+      etat.minuterieGoogle.unref();
+    },
     /** Relit les flux iCal (une seule lecture à la fois). */
     async rafraichirAgenda() {
       if (etat.enCours) return etat.enCours;
@@ -106,8 +151,8 @@ export function creerApp(config) {
     /** Envoie tout de suite les coches faites dans l'appli (sans attendre la synchro). */
     pousserNotion() {
       const { jeton } = reglages.notion();
-      if (!jeton) return;
-      pousserTaches(db, app.clientNotion(jeton))
+      if (!jeton) return Promise.resolve();
+      return pousserTaches(db, app.clientNotion(jeton))
         .then((erreurs) => { if (erreurs.length && config.journal) console.error(`notion : ${erreurs.join(' ; ')}`); })
         .catch(() => {});
     },
@@ -227,7 +272,11 @@ export function creerApp(config) {
 
   app.serveur = serveur;
   app.claude = creerClaude({ config, reglages });
-  app.bilan = creerBilan({ db, config, reglages, serveur });
+  app.maj = creerMaj({ config });
+  app.bilan = creerBilan({ db, config, reglages, serveur, detectionEnCours: () => app.bilanNotion?.detectionEnCours() ?? null });
+  /** Bilans lus dans la page Notion (source « notion » des réglages du bilan). */
+  app.bilanNotion = creerSynchroBilans({ db, config, reglages, app });
+  app.assistantNote = creerAssistantNote({ db, config, reglages, claude: app.claude, app });
 
   /** Démarre l'écoute (port 0 = port libre, utile aux tests). */
   app.demarrer = (port = config.port, hote = config.hote) => new Promise((resolve, reject) => {
@@ -240,6 +289,8 @@ export function creerApp(config) {
         etat.minuterie.unref();
       }
       app.relancerNotion();
+      app.relancerGoogle();
+      app.bilanNotion.demarrer(); // d'abord : lance la détection de la source, que le planificateur attend
       app.bilan.demarrer();
       resolve(serveur.address());
     });
@@ -249,8 +300,9 @@ export function creerApp(config) {
   app.arreter = () => new Promise((resolve) => {
     if (etat.minuterie) clearInterval(etat.minuterie);
     if (etat.minuterieNotion) clearInterval(etat.minuterieNotion);
+    if (etat.minuterieGoogle) clearInterval(etat.minuterieGoogle);
     app.bilan.arreter();
-    app.claude.arreterConnexion();
+    app.bilanNotion.arreter();
     const fermerBase = () => {
       try { db.close(); } catch { /* déjà fermée */ }
       resolve();

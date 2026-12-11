@@ -20,7 +20,8 @@ function liste(valeur, separateur) {
  * Lit la configuration. `surcharges` permet aux tests d'imposer des valeurs.
  * @returns {{port:number, hote:string, dossierDonnees:string, dossierWeb:string, logins:string[],
  *   jetonAgents:string, icsUrls:string[], notion:{jeton:string, objectifs:string|null, emploiDuTemps:string|null, memoire:string|null},
- *   journal:boolean, rafraichissementIcs:boolean, synchroNotion:boolean, planificateurBilan:boolean,
+ *   journal:boolean, rafraichissementIcs:boolean, rafraichissementGoogle:boolean, rafraichissementGoogle:boolean, synchroNotion:boolean, planificateurBilan:boolean,
+ *   uniteMaj:string, dossierApp:string, binGit:string|string[],
  *   claudeBin:string[], lanceurBilan:string[]|null, fetch:Function|undefined, env:object}}
  */
 export function lireConfig(env = process.env, surcharges = {}) {
@@ -47,10 +48,16 @@ export function lireConfig(env = process.env, surcharges = {}) {
     claudeBin: lireBinClaude(env.MONMATIN_CLAUDE_BIN),
     // Commande du lanceur de bilan (défaut : node matin/lancer.mjs) ; les tests y mettent un faux lanceur.
     lanceurBilan: null,
-    // fetch utilisé pour Notion et le géocodage météo (les tests y mettent un faux).
+    // Mise à jour depuis l'appli (maj.js) : unité systemd présente = mode serveur ; sinon git pull local.
+    uniteMaj: '/etc/systemd/system/mon-matin-maj.path',
+    dossierApp: RACINE,
+    binGit: 'git',
+    // fetch utilisé pour Notion, Google Agenda et le géocodage météo (les tests y mettent un faux).
     fetch: undefined,
     journal: true,
     rafraichissementIcs: true,
+    rafraichissementGoogle: true,
+    rafraichissementGoogle: true,
     synchroNotion: true,
     planificateurBilan: true,
     ...surcharges,

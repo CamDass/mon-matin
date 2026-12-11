@@ -6,7 +6,7 @@ Appli web personnelle (PWA) : bilan du matin rédigé par des agents Claude Code
 
 1. Vérifier Node (`node --version` ≥ 22.13) et Claude Code (`claude --version` ; sinon `npm install -g @anthropic-ai/claude-code`).
 2. Lancer `npm start` (en arrière-plan) puis faire ouvrir http://127.0.0.1:3080.
-3. L'appli guide la suite dans son écran d'arrivée : jeton Notion (facultatif), connexion à Claude (abonnement Pro/Max, aucune clé d'API obligatoire), « À propos de toi ». Ne pas demander ces secrets dans la conversation : ils se saisissent dans l'appli et restent dans `data/` sur la machine.
+3. L'appli guide la suite dans son écran d'arrivée : jeton Notion (facultatif), connexion à Claude (l'appli détecte la session de Claude Code ; si besoin, l'utilisateur lance `claude auth login` lui-même dans un terminal, puis « Revérifier » ; abonnement Pro/Max, aucune clé d'API obligatoire), « À propos de toi ». Ne pas demander ces secrets dans la conversation : ils se saisissent dans l'appli et restent dans `data/` sur la machine.
 4. Serveur Linux (Proxmox, LXC, Tailscale) : `docs/DEPLOIEMENT.md`.
 
 ## Règles du dépôt

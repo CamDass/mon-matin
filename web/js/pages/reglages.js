@@ -1,8 +1,8 @@
 // Réglages : Notion, Claude, assistant, À propos de toi, bilan du matin, météo, Too Good To Go.
-import { h, remplir, toast, confirmer, quand, isoDate, heureDe } from '../ui.js';
+import { h, remplir, toast, confirmer, quand, isoDate, heureDe, lienExterne } from '../ui.js';
 import { api } from '../api.js';
 import {
-  champTexte, champZone, champAPropos, messages, occupe,
+  champTexte, champZone, champAPropos, messages, occupe, copiable,
   formulaireNotion, listePages, panneauClaude,
 } from './installation-commun.js';
 
@@ -16,11 +16,16 @@ const ETAPES = {
 const section = (titre, ...contenu) => h('article', { class: 'carte ins-section' }, h('h3', {}, titre), ...contenu);
 
 export async function afficher(ctx) {
-  const [inst, regl0] = await Promise.all([api.get('/installation'), api.get('/reglages')]);
+  const [inst, regl0, google0] = await Promise.all([
+    api.get('/installation'), api.get('/reglages'), api.get('/reglages/google').catch(() => null),
+  ]);
   if (!ctx.actif()) return null;
   let regl = regl0;
   let notion = inst.notion || {};
   let minuteur = null;
+  const minuteurs = []; // arrêts de minuteries supplémentaires
+  let rendreBilan = null; // réaffiche la section « Bilan du matin » (et masque ou montre les sections de rédaction)
+  let groupeAppli = null; // Assistant, À propos de toi, Météo, Too Good To Go : utiles seulement si l'appli rédige le bilan
 
   // Enregistre via PUT /reglages/… ; la réponse est le GET /reglages complet.
   async function enregistrer(chemin, corps) {
@@ -65,7 +70,15 @@ export async function afficher(ctx) {
                 notion = { ...notion, configure: true, pages };
               }
               rendre();
-              toast('Notion est connecté.');
+              // La connexion a pu faire passer le bilan en source « Notion » toute seule : on relit les réglages.
+              const avant = regl.bilan?.source;
+              try {
+                regl = await api.get('/reglages');
+              } catch { /* on garde l'état affiché */ }
+              if (ctx.actif()) rendreBilan?.();
+              toast(avant !== 'notion' && regl.bilan?.source === 'notion'
+                ? 'Notion est connecté. Tes bilans sont lus dans Notion.'
+                : 'Notion est connecté.');
             },
           }),
           changer ? h('button', { type: 'button', class: 'lien-bouton', onclick: () => { changer = false; rendre(); } }, 'Annuler') : null);
@@ -102,8 +115,14 @@ export async function afficher(ctx) {
   const sectionClaude = () => section('Claude', panneauClaude({ titre: 'Compte Claude' }));
 
   // ------------------------------------------------ Assistant
-  function sectionAssistant() {
+  function sectionAssistant(messageOk) {
     const p = regl.personnalite || {};
+    const modeles = p.modeles?.length ? p.modeles : [{ id: 'aube', nom: 'Aube', local: false }];
+    const msg = messages();
+    if (messageOk) msg.ok(messageOk);
+    const modele = h('select', { id: 'reglage-modele' },
+      ...modeles.map((m) => h('option', { value: m.id, selected: m.id === (p.modele || 'aube') }, m.local ? `${m.nom} (sur cette machine)` : m.nom)));
+    const champModele = h('div', { class: 'ins-champ' }, h('label', { for: 'reglage-modele' }, 'Modèle'), modele);
     const nom = champTexte({ libelle: 'Nom de l’assistant', valeur: p.nom || '', maxlength: 60 });
     const prompt = champZone({
       libelle: 'Personnalité',
@@ -111,7 +130,6 @@ export async function afficher(ctx) {
       lignes: 12,
       aide: h('p', {}, 'Les consignes données à l’assistant qui rédige ton bilan : sa façon de parler, son ton, ce qu’il met en avant. Le texte affiché est celui qui est utilisé en ce moment.'),
     });
-    const msg = messages();
     const sauver = boutonEnregistrer(msg, async () => {
       const texte = prompt.zone.value.trim();
       const defaut = (regl.personnalite?.prompt_defaut || '').trim();
@@ -125,13 +143,27 @@ export async function afficher(ctx) {
         try {
           await enregistrer('personnalite', { prompt: null });
           prompt.zone.value = regl.personnalite?.prompt_defaut ?? '';
-          msg.ok('Personnalité par défaut rétablie.');
+          msg.ok('Texte du modèle rétabli.');
         } catch (e) {
           msg.erreur(e.message);
         }
       }),
-    }, 'Revenir à la personnalité par défaut');
-    return section('Assistant', nom.racine, prompt.racine, msg.el, h('div', { class: 'ins-actions' }, defaut, sauver));
+    }, 'Revenir au texte du modèle');
+    const racine = section('Assistant', champModele, nom.racine, prompt.racine, msg.el, h('div', { class: 'ins-actions' }, defaut, sauver));
+    // Changer de modèle remet le nom et le texte à ceux du modèle, puis réaffiche la section.
+    modele.addEventListener('change', async () => {
+      msg.vider();
+      modele.disabled = true;
+      try {
+        await enregistrer('personnalite', { modele: modele.value });
+        racine.replaceWith(sectionAssistant('Modèle changé : nom et texte remis à ceux du modèle.'));
+      } catch (e) {
+        modele.disabled = false;
+        modele.value = regl.personnalite?.modele || 'aube';
+        msg.erreur(e.message);
+      }
+    });
+    return racine;
   }
 
   // ------------------------------------------------ À propos de toi
@@ -143,7 +175,8 @@ export async function afficher(ctx) {
   }
 
   // ------------------------------------------------ Bilan du matin
-  function sectionBilan() {
+  // Bilan rédigé par l'appli : heure, lancement, suivi de l'exécution. → liste d'éléments
+  function contenuBilanAppli() {
     const b = regl.bilan || {};
     const msg = messages();
     const actif = h('input', { type: 'checkbox', id: 'reglage-bilan-actif', checked: b.actif !== false });
@@ -224,13 +257,103 @@ export async function afficher(ctx) {
     }
     lireExecution();
 
-    return section('Bilan du matin',
+    return [
       h('label', { class: 'case', for: 'reglage-bilan-actif' }, actif, h('span', {}, 'Lancer le bilan automatiquement chaque matin')),
       heure.racine, msg.el,
       h('div', { class: 'ins-actions' }, sauver),
       h('hr', { class: 'ins-sep' }),
       h('div', { class: 'ins-actions' }, lancer),
-      statut, prochain, details);
+      statut, prochain, details,
+    ];
+  }
+
+  // Bilan lu dans Notion : page trouvée, dernière récupération, erreurs, adresse facultative. → liste d'éléments
+  function contenuBilanNotion(rendre) {
+    const n = regl.bilan?.notion || {};
+    const msg = messages();
+    const quandLe = (isoTs) => {
+      const d = new Date(isoTs);
+      return Number.isNaN(d.getTime()) ? '' : `${quand(isoDate(d))} à ${heureDe(isoTs)}`;
+    };
+    const adresse = champTexte({
+      libelle: 'Adresse de la page Notion', facultatif: true, maxlength: 500, inputmode: 'url',
+      valeur: n.page && !n.page.auto ? (n.page.url || regl.bilan?.page_bilans || '') : (regl.bilan?.page_bilans || ''),
+      placeholder: 'Laisse vide pour la chercher toute seule',
+      aide: h('p', {}, 'La page s’appelle « Mémoire des 7 derniers bilans ». Elle doit être partagée avec l’intégration Notion.'),
+    });
+    const sauver = boutonEnregistrer(msg, async () => {
+      await enregistrer('bilan', { page_bilans: adresse.input.value.trim() || null });
+      rendre();
+      return false;
+    });
+    const recuperer = h('button', {
+      type: 'button', class: 'secondaire',
+      onclick: () => occupe(recuperer, async () => {
+        msg.vider();
+        try {
+          const r = await api.post('/bilans/notion');
+          regl = await api.get('/reglages');
+          rendre();
+          if (r.ok) toast('Bilans récupérés depuis Notion.');
+        } catch (e) {
+          msg.erreur(e.message);
+        }
+      }),
+    }, 'Récupérer depuis Notion');
+    recuperer.disabled = !!n.en_cours;
+
+    return [
+      h('p', {}, 'Ton bilan est rédigé par ton automatisation et lu dans Notion, tel quel.'),
+      h('p', { class: 'meta' }, 'L’appli le relit toutes les 10 minutes (toutes les 2 minutes entre 6 h et 10 h tant que le texte du podcast manque).'),
+      n.page
+        ? h('p', {}, 'Page : ', n.page.url ? lienExterne(n.page.url, n.page.titre || 'Page Notion') : (n.page.titre || 'Page Notion'),
+            h('span', { class: 'meta' }, n.page.auto ? ' (trouvée automatiquement)' : ' (adresse enregistrée)'))
+        : h('p', { class: 'meta' }, n.derniere_synchro ? 'Aucune page trouvée.' : 'Page pas encore cherchée.'),
+      n.page?.auto && n.page.autres > 0
+        ? h('p', { class: 'meta' }, `${n.page.autres} autre${n.page.autres > 1 ? 's' : ''} page${n.page.autres > 1 ? 's' : ''} du même genre : la plus récemment modifiée est utilisée. Colle une adresse pour en choisir une.`)
+        : null,
+      n.derniere_synchro
+        ? h('p', { class: `ins-suivi-statut${n.ok === false ? ' erreur' : ''}` },
+            `${n.ok === false ? 'Dernière récupération en échec' : 'Dernière récupération'} ${quandLe(n.derniere_synchro)}${n.ok !== false ? ` : ${n.nombre} bilan${n.nombre > 1 ? 's' : ''} lu${n.nombre > 1 ? 's' : ''}` : ''}.`)
+        : h('p', { class: 'meta' }, 'Rien n’a encore été récupéré.'),
+      n.erreurs?.length ? h('ul', { class: 'ins-msg erreur', role: 'alert' }, n.erreurs.map((x) => h('li', {}, x))) : null,
+      adresse.racine, msg.el,
+      h('div', { class: 'ins-actions' }, sauver, recuperer),
+    ];
+  }
+
+  // ------------------------------------------------ Bilan du matin : choix de la source
+  function sectionBilan() {
+    const racine = section('Bilan du matin');
+    const msgSource = messages();
+    async function changerSource(valeur) {
+      clearTimeout(minuteur);
+      msgSource.vider();
+      if (valeur === 'notion') msgSource.info('Récupération depuis Notion…');
+      try {
+        await enregistrer('bilan', { source: valeur });
+      } catch (e) {
+        msgSource.erreur(e.message);
+      }
+      if (ctx.actif()) rendre();
+    }
+    function rendre() {
+      const notion = regl.bilan?.source === 'notion';
+      if (groupeAppli) groupeAppli.hidden = notion; // rien n'est effacé : elles reviennent avec « Rédigé par cette appli »
+      const choix = (valeur, libelle) => h('label', { class: 'case' },
+        h('input', { type: 'radio', name: 'reglage-bilan-source', checked: (notion ? 'notion' : 'appli') === valeur, onchange: () => changerSource(valeur) }),
+        h('span', {}, libelle));
+      remplir(racine,
+        h('h3', {}, 'Bilan du matin'),
+        choix('appli', 'Rédigé par cette appli'),
+        choix('notion', 'Lu dans Notion'),
+        msgSource.el,
+        h('hr', { class: 'ins-sep' }),
+        ...(notion ? contenuBilanNotion(rendre) : contenuBilanAppli()));
+    }
+    rendre();
+    rendreBilan = rendre;
+    return racine;
   }
 
   // ------------------------------------------------ Météo
@@ -272,13 +395,225 @@ export async function afficher(ctx) {
       lien.racine, libelle.racine, msg.el, h('div', { class: 'ins-actions' }, sauver));
   }
 
+  // ------------------------------------------------ Google Agenda
+  function sectionGoogle() {
+    let etat = google0 || { configure: false, client_email: null, agendas: {}, derniere: null };
+    let resultats = null; // résultat du test d'accès, par agenda, après un enregistrement
+    let oubli = false; // confirmation de la déconnexion, dans la page
+    const zone = h('div');
+    const msg = messages();
+    const NOMS = { principal: 'Agenda principal', travail: 'Agenda Travail', cours: 'Agenda Cours' };
+
+    const heureSynchro = (iso) => {
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? '' : `${quand(isoDate(d))} à ${heureDe(iso)}`;
+    };
+
+    function rendre() {
+      const a = etat.agendas || {};
+      const cle = champZone({
+        libelle: 'Clé du compte de service (JSON)',
+        lignes: 6,
+        placeholder: etat.client_email ? 'Laisse vide pour garder la clé enregistrée' : '{ "type": "service_account", … }',
+        aide: h('p', {}, 'Colle ici le contenu du fichier JSON téléchargé depuis Google Cloud. Il reste sur ton serveur et n’est jamais réaffiché.'),
+      });
+      const principal = champTexte({ libelle: 'Agenda principal', valeur: a.principal || '', placeholder: 'toi@gmail.com', inputmode: 'email', aide: h('p', {}, 'Ton adresse Gmail : c’est l’agenda des événements, et celui où l’assistant écrit.') });
+      const travail = champTexte({ libelle: 'Agenda Travail', valeur: a.travail || '', facultatif: true, aide: h('p', {}, 'Facultatif. « ID de l’agenda », dans ses paramètres Google Agenda (section « Intégrer l’agenda »).') });
+      const cours = champTexte({ libelle: 'Agenda Cours', valeur: a.cours || '', facultatif: true, aide: h('p', {}, 'Facultatif. « ID de l’agenda », dans ses paramètres Google Agenda (section « Intégrer l’agenda »).') });
+
+      const enregistrerBtn = h('button', {
+        type: 'button',
+        onclick: () => occupe(enregistrerBtn, async () => {
+          msg.vider();
+          const corps = { agendas: { principal: principal.input.value.trim() || null, travail: travail.input.value.trim() || null, cours: cours.input.value.trim() || null } };
+          const texte = cle.zone.value.trim();
+          if (texte) corps.cle_json = texte;
+          try {
+            const r = await api.put('/reglages/google', corps);
+            resultats = r.resultats || null;
+            etat = r;
+            rendre();
+            toast('Google Agenda enregistré.');
+          } catch (e) {
+            msg.erreur(e.message);
+          }
+        }),
+      }, 'Enregistrer');
+      const synchro = h('button', {
+        type: 'button', class: 'secondaire', disabled: !etat.configure,
+        onclick: () => occupe(synchro, async () => {
+          msg.vider();
+          try {
+            etat = await api.post('/reglages/google/synchroniser');
+            resultats = null;
+            rendre();
+            toast('Google Agenda est synchronisé.');
+          } catch (e) {
+            msg.erreur(e.message);
+          }
+        }),
+      }, 'Synchroniser');
+      const deconnecter = etat.client_email ? h('button', { type: 'button', class: 'secondaire', onclick: () => { oubli = true; rendre(); } }, 'Déconnecter') : null;
+
+      const confirmation = oubli ? h('div', { class: 'ins-msg info', role: 'alert' },
+        h('p', {}, 'Oublier la clé et retirer d’ici les événements venus de Google ? Tes agendas Google ne sont pas touchés.'),
+        h('div', { class: 'ins-actions' },
+          h('button', {
+            type: 'button', class: 'danger',
+            onclick: async (ev) => {
+              await occupe(ev.currentTarget, async () => {
+                try {
+                  etat = await api.del('/reglages/google');
+                  resultats = null;
+                  oubli = false;
+                  rendre();
+                  toast('Google Agenda est déconnecté.');
+                } catch (e) {
+                  msg.erreur(e.message);
+                }
+              });
+            },
+          }, 'Oui, déconnecter'),
+          h('button', { type: 'button', class: 'secondaire', onclick: () => { oubli = false; rendre(); } }, 'Annuler'))) : null;
+
+      const statut = etat.configure
+        ? h('span', { class: 'etiquette ok' }, 'Connecté')
+        : h('span', { class: 'etiquette' }, etat.client_email ? 'Clé enregistrée, agenda principal à indiquer' : 'Pas connecté');
+      const d = etat.derniere;
+      const suivi = d ? h('p', { class: d.ok ? 'meta' : 'ins-msg erreur' },
+        d.ok ? `Dernière synchro ${heureSynchro(d.le)} : ${d.nombre} événement${d.nombre > 1 ? 's' : ''}.` : `La dernière synchro ${heureSynchro(d.le)} a rencontré des erreurs :`) : null;
+      const erreurs = d && d.erreurs?.length ? h('ul', { class: 'meta' }, ...d.erreurs.map((e) => h('li', {}, e))) : null;
+      const verifs = resultats ? h('ul', {}, ...Object.entries(resultats).map(([nom, r]) => h('li', { class: r.ok ? 'meta' : 'ins-msg erreur' },
+        `${NOMS[nom] || nom} : ${r.ok ? 'accès vérifié' : r.erreur}`))) : null;
+      const adresse = etat.client_email ? h('div', { class: 'ins-champ' },
+        h('p', {}, h('strong', {}, 'Adresse du compte de service')),
+        copiable(etat.client_email),
+        h('p', { class: 'meta' }, 'Partage ton agenda avec cette adresse, avec le droit « Apporter des modifications aux événements » (Google Agenda, paramètres de l’agenda, « Partager avec des personnes »).')) : null;
+
+      const aide = h('details', { class: 'replie' }, h('summary', {}, 'Comment obtenir la clé'),
+        h('ol', {},
+          h('li', {}, 'Ouvre console.cloud.google.com et crée un nouveau projet.'),
+          h('li', {}, 'Dans « API et services », active « Google Calendar API ».'),
+          h('li', {}, 'Va dans « IAM et administration », puis « Comptes de service », et crée un compte de service (aucun rôle n’est nécessaire).'),
+          h('li', {}, 'Ouvre ce compte, onglet « Clés » : « Ajouter une clé », type JSON. Un fichier est téléchargé.'),
+          h('li', {}, 'Ouvre ce fichier, copie tout son contenu et colle-le dans le champ ci-dessus, puis enregistre.'),
+          h('li', {}, 'Partage ton agenda avec l’adresse du compte de service qui s’affiche (droit « Apporter des modifications aux événements »).')));
+
+      remplir(zone,
+        h('p', {}, statut), suivi, erreurs, verifs, adresse,
+        cle.racine, principal.racine, travail.racine, cours.racine,
+        h('div', { class: 'ins-actions' }, enregistrerBtn, synchro, deconnecter),
+        confirmation, aide);
+    }
+    rendre();
+    return section('Google Agenda',
+      h('p', { class: 'meta' }, 'Lit tes agendas Google et y écrit (l’assistant ajoute, déplace et supprime tes événements). Sans écran de connexion : un compte de service auquel tu partages ton agenda.'),
+      zone, msg.el);
+  }
+
+  // ------------------------------------------------ Mise à jour
+  function sectionMaj() {
+    const MAX_ATTENTE_MS = 3 * 60 * 1000;
+    const explication = h('p', { class: 'meta' });
+    const statut = h('p', { class: 'ins-suivi-statut' });
+    const detail = h('p', { class: 'meta' });
+    const msg = messages();
+    const journal = h('pre', { class: 'ins-journal', tabindex: '0', 'aria-label': 'Journal de la mise à jour' });
+    const details = h('details', { class: 'replie ins-journal-zone', hidden: true }, h('summary', {}, 'Journal'), journal);
+    const bouton = h('button', { type: 'button', class: 'secondaire', onclick: demarrer }, 'Mise à jour');
+    let attente = null; // début du suivi d'une mise à jour lancée ou en cours
+    let lecture = null;
+
+    function dateHeure(iso) {
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? '' : `${quand(isoDate(d))} à ${heureDe(iso)}`;
+    }
+
+    function afficher(m) {
+      explication.textContent = m.mode === 'serveur'
+        ? 'Récupère la dernière version sur GitHub, lance les tests, sauvegarde la base puis redémarre. Si un test échoue, rien ne change.'
+        : m.mode === 'local'
+          ? 'Récupère la dernière version (git pull). Relance ensuite npm start.'
+          : (m.message || '');
+      const enCours = m.etat === 'en_cours';
+      bouton.disabled = enCours || m.mode === 'indisponible';
+      const versions = m.version_avant ? (m.version_apres && m.version_apres !== m.version_avant ? ` (${m.version_avant} → ${m.version_apres})` : ` (${m.version_avant})`) : '';
+      let texte = '';
+      if (enCours) texte = 'Mise à jour en cours…';
+      else if (m.etat === 'ok') texte = `Dernière mise à jour réussie ${dateHeure(m.fin)}${versions}.`;
+      else if (m.etat === 'deja_a_jour') texte = `Déjà à jour, vérifié ${dateHeure(m.fin)}${versions}.`;
+      else if (m.etat === 'echec') texte = `La dernière mise à jour a échoué${m.fin ? ` ${dateHeure(m.fin)}` : ''}. Rien n’a changé : regarde le journal.`;
+      statut.textContent = texte;
+      statut.classList.toggle('erreur', m.etat === 'echec');
+      detail.textContent = m.mode !== 'indisponible' && !enCours && m.etat === 'ok' && m.message ? m.message : '';
+      journal.textContent = m.journal || '';
+      details.hidden = !m.journal;
+    }
+
+    async function lire() {
+      let m;
+      try {
+        m = await api.get('/maj');
+      } catch {
+        // L'appli redémarre pendant une mise à jour : on ignore les erreurs et on réessaie (3 min au plus).
+        if (ctx.actif() && attente && Date.now() - attente < MAX_ATTENTE_MS) planifier();
+        return;
+      }
+      if (!ctx.actif()) return;
+      afficher(m);
+      if (m.etat === 'en_cours') {
+        if (!attente) attente = Date.now();
+        if (Date.now() - attente < MAX_ATTENTE_MS) planifier();
+        return;
+      }
+      const suivait = !!attente;
+      attente = null;
+      if (suivait && m.etat === 'ok' && m.mode === 'serveur') location.reload(); // nouvelle interface
+    }
+    function planifier() {
+      clearTimeout(lecture);
+      lecture = setTimeout(() => {
+        if (!ctx.actif()) return;
+        if (document.hidden) planifier();
+        else lire();
+      }, 3000);
+    }
+    async function demarrer() {
+      msg.vider();
+      bouton.disabled = true;
+      try {
+        await api.post('/maj');
+        attente = Date.now();
+        statut.textContent = 'Mise à jour en cours…';
+        statut.classList.remove('erreur');
+        planifier();
+      } catch (e) {
+        if (e.statut === 409) {
+          toast('Une mise à jour est déjà en cours.');
+          attente = Date.now();
+          lire();
+        } else {
+          bouton.disabled = false;
+          msg.erreur(e.message);
+        }
+      }
+    }
+    minuteurs.push(() => clearTimeout(lecture));
+    lire();
+
+    return section('Mise à jour', explication, statut, detail, msg.el, h('div', { class: 'ins-actions' }, bouton), details);
+  }
+
+  groupeAppli = h('div', { class: 'ins-groupe' }, sectionAssistant(), sectionAPropos(), sectionMeteo(), sectionTgtg());
+  groupeAppli.hidden = regl.bilan?.source === 'notion';
   remplir(ctx.racine, h('div', { class: 'ins-reglages' },
-    sectionNotion(), sectionClaude(), sectionAssistant(), sectionAPropos(), sectionBilan(), sectionMeteo(), sectionTgtg()));
+    sectionNotion(), sectionClaude(), sectionBilan(), groupeAppli, sectionGoogle(), sectionMaj()));
   ctx.titre('Réglages');
 
   return {
     quitter() {
       clearTimeout(minuteur);
+      for (const arreter of minuteurs) arreter();
     },
   };
 }

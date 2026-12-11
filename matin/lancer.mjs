@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { lireBinClaude, spawnClaude, tuer } from '../server/src/claude.js';
+import { envSansNotion, lireBinClaude, spawnClaude, tuer } from '../server/src/claude.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUTILS = 'Read,Write,Edit,Glob,Grep,WebSearch,WebFetch,Task,Agent,Bash(node tools/valider.mjs:*),PowerShell(node tools/valider.mjs:*)';
@@ -51,6 +51,8 @@ const travail = path.join(donnees, 'matin', date);
 fs.mkdirSync(travail, { recursive: true });
 const journal = path.join(travail, 'journal.txt');
 const envEnfants = { ...env, MONMATIN_DATA: donnees };
+// Claude et ses agents ne reçoivent jamais la configuration Notion : seule la préparation (preparer.mjs) la lit.
+const envClaudeSeul = envSansNotion(envEnfants);
 
 let finDeLigne = true;
 function ecrire(texte) {
@@ -70,7 +72,7 @@ const etape = (nom) => log(`[étape] ${nom}`);
  */
 function courir({ cmd, args, cwd, delaiMs, entree, claude = false }) {
   return new Promise((resolve) => {
-    const options = { cwd, env: envEnfants, stdio: [entree === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true };
+    const options = { cwd, env: claude ? envClaudeSeul : envEnfants, stdio: [entree === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], windowsHide: true };
     let enfant;
     try {
       enfant = claude ? spawnClaude(lireBinClaude(env.MONMATIN_CLAUDE_BIN), args, options) : spawn(cmd, args, options);

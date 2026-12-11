@@ -97,6 +97,101 @@ function sectionMot(mot) {
   ];
 }
 
+// ------------------------------------------------ Bilan lu dans Notion : une carte par rubrique
+const ICONE_RUBRIQUE = { meteo: 'meteo', journee: 'journee', objectifs: 'objectifs', monde: 'monde', france: 'france', informatique: 'informatique', courrier: 'courrier', mot: 'mot', pensee: 'pensee' };
+
+const paragraphes = (liste) => liste.map((p) => h('p', {}, p));
+
+function blocsRubrique(rub) {
+  return rub.blocs.map((bloc) => {
+    if (rub.puces && !bloc.titre) return h('ul', { class: 'rub-puces' }, bloc.paragraphes.map((p) => h('li', {}, p)));
+    return h('div', { class: 'rub-sujet' },
+      bloc.titre ? h('h4', {}, bloc.titre) : null,
+      rub.puces ? h('ul', { class: 'rub-puces' }, bloc.paragraphes.map((p) => h('li', {}, p))) : paragraphes(bloc.paragraphes));
+  });
+}
+
+function teteRubrique(rub, icone_) {
+  return h('span', { class: 'rub-tete' }, icone(icone_ || ICONE_RUBRIQUE[rub.id] || 'liste', 20), h('h3', {}, rub.titre));
+}
+
+// Rubriques pliables : état ouvert/plié mémorisé par id (localStorage), d'un jour à l'autre.
+const CLE_PLIAGE = 'monmatin-rubriques-ouvertes';
+function etatsPliage() {
+  try { return JSON.parse(localStorage.getItem(CLE_PLIAGE)) || {}; } catch { return {}; }
+}
+function memoriserPliage(id, ouvert) {
+  try { localStorage.setItem(CLE_PLIAGE, JSON.stringify({ ...etatsPliage(), [id]: ouvert })); } catch { /* stockage indisponible */ }
+}
+
+function apercuRubrique(rub) {
+  const titres = rub.blocs.map((b) => b.titre).filter(Boolean);
+  if (titres.length) return titres.join(' · ');
+  return (rub.blocs.flatMap((b) => b.paragraphes)[0] || '').replace(/\s+/g, ' ').trim();
+}
+
+// Carte pliable : <details> natif, en-tête (icône, titre, aperçu, chevron) cliquable en entier.
+function cartePliable(rub, classe, apercu, corps, apres) {
+  const d = h('details', { class: 'rub-pli', open: etatsPliage()[rub.id] === true },
+    h('summary', {}, teteRubrique(rub),
+      h('span', { class: 'rub-apercu' }, apercu),
+      h('span', { class: 'fleche', 'aria-hidden': 'true' })),
+    h('div', { class: 'rub-corps' }, corps),
+    apres);
+  d.addEventListener('toggle', () => memoriserPliage(rub.id, d.open));
+  return h('article', { class: `carte rub rub-p ${classe}` }, d);
+}
+
+function carteRubrique(rub) {
+  const classe = `rub-${ICONE_RUBRIQUE[rub.id] || 'autre'}`;
+  if (rub.id === 'ouverture') return h('article', { class: `carte rub ${classe}` }, h('div', { class: 'rub-corps' }, blocsRubrique(rub)));
+  return cartePliable(rub, classe, apercuRubrique(rub), blocsRubrique(rub));
+}
+
+// Mot du jour : le mot en grand, puis le reste ; la pensée en citation dans la même carte.
+function carteMot(mot, pensee) {
+  const paras = mot.blocs.flatMap((b) => b.paragraphes);
+  const m = /^([^.:!?\n]{1,40})\.(?:\s+([\s\S]*))?$/.exec(paras[0] ?? '');
+  const grosPara = m && m[1].trim().split(/\s+/).length <= 3 ? m[1].trim() : null;
+  // Repère « § titre » court : il sert de mot en grand (et n'est pas affiché une seconde fois).
+  const titre = mot.blocs[0]?.titre;
+  const grosTitre = !grosPara && titre && titre.split(/\s+/).length <= 3 ? titre : null;
+  const gros = grosPara || grosTitre;
+  const reste = grosPara ? [m[2], ...paras.slice(1)].filter(Boolean) : paras;
+  return cartePliable(mot, 'rub-mot', gros || (reste[0] || '').replace(/\s+/g, ' ').trim(),
+    [gros ? h('p', { class: 'rub-mot-gros' }, gros) : null, paragraphes(reste)],
+    pensee ? h('blockquote', { class: 'rub-citation' }, paragraphes(pensee.blocs.flatMap((b) => b.paragraphes))) : null);
+}
+
+function cartesRubriques(rubriques) {
+  const mot = rubriques.find((r) => r.id === 'mot');
+  const pensee = rubriques.find((r) => r.id === 'pensee');
+  const ensemble = mot && pensee && rubriques.indexOf(pensee) === rubriques.indexOf(mot) + 1;
+  const cartes = rubriques.flatMap((r) => {
+    if (ensemble && r === pensee) return [];
+    if (ensemble && r === mot) return [carteMot(mot, pensee)];
+    return [carteRubrique(r)];
+  });
+  const details = cartes.map((c) => c.querySelector('details.rub-pli')).filter(Boolean);
+  if (!details.length) return cartes;
+  const bouton = h('button', { type: 'button', class: 'lien-bouton rub-tout' });
+  const maj = () => { bouton.textContent = details.every((d) => d.open) ? 'Tout plier' : 'Tout déplier'; };
+  bouton.addEventListener('click', () => {
+    const ouvrir = !details.every((d) => d.open);
+    details.forEach((d) => { d.open = ouvrir; });
+    maj();
+  });
+  details.forEach((d) => d.addEventListener('toggle', maj));
+  maj();
+  return [h('div', { class: 'rub-outils' }, bouton), ...cartes];
+}
+
+function blocVenir(venir) {
+  if (!venir?.length) return null;
+  return h('div', { class: 'carte carte-liste' }, depliable('À venir', h('span', { class: 'depliable-note' }, String(venir.length)),
+    h('dl', { class: 'venir' }, venir.map((v) => h('div', { class: 'venir-ligne' }, h('dt', {}, v.quand || '·'), h('dd', {}, v.texte))))));
+}
+
 export async function afficher(ctx) {
   const dateDemandee = ctx.params[0] || null;
   const [rBilan, rListe] = await Promise.allSettled([
@@ -164,7 +259,7 @@ export async function afficher(ctx) {
   const zoneBoutons = h('div', { class: 'lecteur' });
   const charger = () => lecteur.charger({ cle: b.date, texte, audioUrl });
   function majBoutons() {
-    if (audioUrl) return;
+    if (audioUrl || !texte) return;
     const ici = lecteur.cle === b.date;
     const e = ici ? lecteur.etat : 'arret';
     remplir(zoneBoutons, 
@@ -195,12 +290,22 @@ export async function afficher(ctx) {
     ? h('button', { type: 'button', class: 'lien-bouton', onclick: () => zoneListe.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, 'Bilans précédents')
     : null;
   const enTete = h('div', { class: 'bilan-entete' },
-    h('p', { class: 'meta' }, [b.date === aujourdhui() ? null : dateLocale(b.date), genere].filter(Boolean).join(' · ')), etatLu, versPrecedents);
+    h('p', { class: 'meta' }, [b.date === aujourdhui() ? null : dateLocale(b.date), genere].filter(Boolean).join(' · ')),
+    b.source === 'notion' ? h('span', { class: 'etiquette neutre' }, 'Depuis Notion') : null, etatLu, versPrecedents);
 
   // ------------------------------------------------ Textes repliés : ouvrir le texte = lu
-  const detailsTexte = h('details', { class: 'carte replie-carte' }, h('summary', {}, 'Texte complet du podcast'), h('div', { class: 'texte-long' }, texte));
-  detailsTexte.addEventListener('toggle', () => detailsTexte.open && lu());
-  const detailsRapide = b.bilan_rapide?.markdown
+  const detailsTexte = texte
+    ? h('details', { class: 'carte replie-carte' }, h('summary', {}, 'Texte complet du podcast'), h('div', { class: 'texte-long' }, texte))
+    : null;
+  detailsTexte?.addEventListener('toggle', () => detailsTexte.open && lu());
+  // Bilan lu dans Notion : le résumé des sujets est le contenu principal, pas un détail replié.
+  const avecRubriques = b.source === 'notion' && b.rubriques?.length;
+  const resumeNotion = avecRubriques
+    ? [...cartesRubriques(b.rubriques), blocVenir(b.venir)]
+    : b.source === 'notion' && b.bilan_rapide?.markdown
+      ? [h('h2', {}, 'Au programme'), h('article', { class: 'carte' }, md(b.bilan_rapide.markdown))]
+      : null;
+  const detailsRapide = !resumeNotion && b.bilan_rapide?.markdown
     ? h('details', { class: 'carte replie-carte' }, h('summary', {}, 'Bilan rapide'), md(b.bilan_rapide.markdown))
     : null;
   detailsRapide?.addEventListener('toggle', () => detailsRapide.open && lu());
@@ -222,16 +327,21 @@ export async function afficher(ctx) {
     enTete,
     ancien ? h('div', { class: 'bandeau attention' }, h('strong', {}, `Bilan ${quand(b.date) === 'hier' ? 'd’hier' : `du ${dateLocale(b.date)}`}`), 'Celui d’aujourd’hui n’est pas encore arrivé.') : null,
     b.erreurs?.length ? h('div', { class: 'bandeau alerte', role: 'alert' }, h('strong', {}, b.erreurs.length > 1 ? 'Problèmes ce matin' : 'Problème ce matin'), b.erreurs.length > 1 ? h('ul', {}, b.erreurs.map((e) => h('li', {}, e))) : b.erreurs[0]) : null,
-    h('article', { class: 'carte podcast' },
-      h('div', { class: 'carte-tete' }, h('h3', {}, 'Podcast du matin'), h('span', { class: 'meta' }, `${nbMots} mots · ${Math.max(1, Math.round(nbMots / 150))} min`)),
-      zoneBoutons,
-      audioUrl ? null : h('p', { class: 'meta' }, 'Lu par la voix française de ton téléphone.'),
-    ),
+    texte || audioUrl
+      ? h('article', { class: 'carte podcast' },
+          h('div', { class: 'carte-tete' }, h('h3', {}, 'Podcast du matin'), h('span', { class: 'meta' }, `${nbMots} mots · ${Math.max(1, Math.round(nbMots / 150))} min`)),
+          zoneBoutons,
+          audioUrl ? null : h('p', { class: 'meta' }, 'Lu par la voix française de ton téléphone.'),
+        )
+      : h('article', { class: 'carte podcast' },
+          h('div', { class: 'carte-tete' }, h('h3', {}, 'Podcast du matin')),
+          h('p', { class: 'meta' }, 'Le texte du podcast n’est pas encore là. Il apparaîtra ici dès qu’il sera écrit.')),
+    resumeNotion,
     sectionMeteo(b.meteo),
     sectionActus(b.actualites),
     sectionMails(b.mails),
     sectionMot(b.mot_du_jour),
-    h('h2', {}, 'En entier'),
+    detailsTexte || detailsRapide || detailsSources ? h('h2', {}, 'En entier') : null,
     detailsTexte,
     detailsRapide,
     detailsSources,

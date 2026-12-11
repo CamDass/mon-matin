@@ -21,6 +21,8 @@ export async function demarrerApp(surcharges = {}, env = {}) {
     dossierDonnees: dossier,
     journal: false,
     rafraichissementIcs: false,
+    rafraichissementGoogle: false,
+    rafraichissementGoogle: false,
     synchroNotion: false,
     planificateurBilan: false,
     claudeBin: [process.execPath, FAUX_CLAUDE],

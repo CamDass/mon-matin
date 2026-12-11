@@ -34,6 +34,7 @@ export function enregistrer(r) {
     notion: etatNotion(app),
     claude: await app.claude.lireEtat(),
     a_propos: { rempli: app.reglages.aPropos().trim() !== '' },
+    bilan_source: app.reglages.bilan().source,
   }));
 
   // ------------------------------------------------------------------ Notion
@@ -77,16 +78,19 @@ export function enregistrer(r) {
       parent: res.parent ?? parent ?? enregistre.parent,
     });
     app.relancerNotion();
+    // Source automatique : si une page de bilans lisible existe et que rien n'a été choisi, passe en « notion ».
+    await app.bilanNotion.detecterSource().catch(() => {});
 
     if (accessibles !== null) {
       return {
         ok: false,
         besoin_parent: true,
+        bilan_source: app.reglages.bilan().source,
         pages_accessibles: accessibles.map((p) => ({ id: p.id, titre: p.titre || '(sans titre)' })),
         erreurs: [accessibles.length ? 'Choisis la page où ranger Objectifs, Emploi du temps et Mémoire.' : MESSAGE_SANS_PAGE],
       };
     }
-    return { ok: res.erreurs.length === 0, pages: etatNotion(app).pages, erreurs: res.erreurs };
+    return { ok: res.erreurs.length === 0, pages: etatNotion(app).pages, erreurs: res.erreurs, bilan_source: app.reglages.bilan().source };
   });
 
   r.delete('/api/installation/notion', ({ app }) => {
@@ -97,15 +101,6 @@ export function enregistrer(r) {
 
   // ------------------------------------------------------------------ Claude
   r.get('/api/installation/claude', ({ app }) => app.claude.lireEtat({ force: true }));
-
-  r.post('/api/installation/claude/connexion', ({ app }) => app.claude.demarrerConnexion());
-
-  r.post('/api/installation/claude/code', async ({ app, corps }) => {
-    v.objet(corps);
-    const code = v.texte(corps.code, 'code', { requis: true, max: 2000 });
-    if (/[\r\n]/.test(code)) throw new ErreurHttp(400, '« code » ne doit tenir que sur une ligne');
-    return app.claude.envoyerCode(code);
-  });
 
   r.post('/api/installation/claude/jeton', async ({ app, corps }) => {
     v.objet(corps);

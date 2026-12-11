@@ -15,7 +15,7 @@ npm start
 Ouvre ensuite http://127.0.0.1:3080. L'écran d'arrivée te guide en trois étapes :
 
 1. **Notion** (facultatif) : colle le jeton d'une intégration Notion. L'appli crée les pages Objectifs, Emploi du temps et Mémoire si tu ne les as pas.
-2. **Claude** : connecte ton abonnement Claude (Pro ou Max). Aucune clé d'API n'est obligatoire.
+2. **Claude** : l'appli repère la session de Claude Code de ta machine. Si besoin, lance `claude auth login` dans un terminal (abonnement Pro ou Max, aucune clé d'API), puis clique sur « Revérifier ». Sur un serveur sans navigateur, colle le jeton donné par `claude setup-token` lancé sur ton ordinateur.
 3. **À propos de toi** (facultatif) : ce que l'assistant doit savoir pour personnaliser ton bilan.
 
 La personnalité de l'assistant, son nom, l'heure du bilan et la ville de la météo se changent ensuite dans **Réglages**. Tout reste sur ta machine, dans `data/`.

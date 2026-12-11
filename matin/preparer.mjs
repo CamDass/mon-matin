@@ -63,7 +63,8 @@ const defautPersonnalite = fs.readFileSync(path.join(RACINE, 'agents', 'personna
 const titreDefaut = defautPersonnalite.match(/^#\s+([^,\r\n]+)/m)?.[1]?.trim() || 'Aube';
 const nomAssistant = String(contexteAppli.personnalite?.nom ?? '').trim() || titreDefaut;
 // Le texte par défaut commence par son propre titre : on le retire, le titre est le nom configuré.
-const promptAssistant = String(contexteAppli.personnalite?.prompt ?? '').trim()
+// Le prompt d'un modèle commence par son propre titre (« # Nom, … ») : on le retire de la même façon.
+const promptAssistant = String(contexteAppli.personnalite?.prompt ?? '').trim().replace(/^#[^\r\n]*\r?\n/, '').trim()
   || defautPersonnalite.replace(/^#[^\r\n]*\r?\n/, '').replaceAll(titreDefaut, nomAssistant).trim();
 ecrire('personnalite.md', `# ${nomAssistant}\n\n${promptAssistant}`);
 const aPropos = String(contexteAppli.a_propos ?? '').trim();

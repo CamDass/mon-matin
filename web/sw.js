@@ -1,9 +1,9 @@
 // Service worker de Mon matin.
-// - Coquille (HTML, CSS, JS, icônes) : cache d'abord, mise à jour en arrière-plan.
+// - Coquille (HTML, CSS, JS, icônes) : réseau d'abord, cache en secours hors ligne.
 // - /api en GET : réseau d'abord, copie de secours en cache (horodatée) ; la réponse de secours porte
 //   l'en-tête X-Monmatin-Hors-Ligne pour que l'appli affiche « Hors ligne, données du HH:MM ».
 // - /api en POST/PATCH/PUT/DELETE : jamais de cache. /audio/ : réseau uniquement. maquette/ : jamais en cache.
-const VERSION = 'monmatin-coque-v13';
+const VERSION = 'monmatin-coque-v34';
 const CACHE_API = 'monmatin-api-v1';
 const COQUE = [
   './',
@@ -13,6 +13,7 @@ const COQUE = [
   'js/app.js',
   'js/api.js',
   'js/ui.js',
+  'js/frise.js',
   'js/pages/accueil.js',
   'js/pages/bilan.js',
   'js/pages/projets.js',
@@ -70,25 +71,23 @@ async function coque(e) {
   const cache = await caches.open(VERSION);
   // Navigation : la coquille sert toutes les URL (routes à hash, paramètres ?maquette=1…).
   const cle = requete.mode === 'navigate' ? './' : requete;
-  const enCache = await cache.match(cle, { ignoreSearch: requete.mode === 'navigate' });
-  const reseau = fetch(requete)
-    .then((r) => {
-      if (r.ok && r.type === 'basic') cache.put(cle, r.clone());
-      return r;
-    })
-    .catch(() => enCache || Response.error());
-  if (enCache) {
-    e.waitUntil(reseau.catch(() => {}));
-    return enCache;
+  try {
+    // Réseau d'abord : le navigateur ne sert jamais un vieux code quand le serveur répond.
+    const r = await fetch(requete);
+    if (r.ok && r.type === 'basic') e.waitUntil(cache.put(cle, r.clone()));
+    return r;
+  } catch {
+    // Hors ligne : copie en cache, sinon erreur réseau.
+    const enCache = await cache.match(cle, { ignoreSearch: requete.mode === 'navigate' });
+    return enCache || Response.error();
   }
-  return reseau;
 }
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
   const chemin = url.pathname;
-  if (chemin.includes('/audio/')) return; // réseau uniquement
+  if (chemin.includes('/audio/') || chemin.endsWith('/api/maj')) return; // réseau uniquement (l'état de la mise à jour ne doit jamais venir du cache)
   if (chemin.includes('/api/')) {
     if (e.request.method === 'GET') e.respondWith(apiReseauDabord(e.request));
     return; // écritures : jamais de cache

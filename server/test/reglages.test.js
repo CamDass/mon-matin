@@ -9,15 +9,17 @@ const geocodage = (resultats) => async (url) => {
 };
 
 test('réglages : valeurs par défaut', async () => {
-  const t = await demarrerApp();
+  const t = await demarrerApp({ dossierAgents: agentsTemporaires({ zed: false }) });
   try {
     const r = (await t.get('/api/reglages')).corps;
-    assert.equal(r.personnalite.nom, 'Assistant');
+    assert.equal(r.personnalite.nom, 'Aube');
+    assert.equal(r.personnalite.modele, 'aube');
+    assert.deepEqual(r.personnalite.modeles, [{ id: 'aube', nom: 'Aube', local: false }]);
     assert.equal(r.personnalite.personnalise, false);
     assert.equal(typeof r.personnalite.prompt_defaut, 'string');
     assert.equal(r.personnalite.prompt, r.personnalite.prompt_defaut);
     assert.equal(r.a_propos, '');
-    assert.deepEqual(r.bilan, { actif: true, heure: '05:00', modele: 'sonnet' });
+    assert.deepEqual({ ...r.bilan, notion: undefined }, { actif: true, heure: '05:00', modele: 'sonnet', source: 'appli', page_bilans: null, notion: undefined });
     assert.equal(r.meteo, null);
     assert.equal(r.too_good_to_go, null);
   } finally {
@@ -42,7 +44,7 @@ test('personnalité, à propos, bilan : écriture, validation, retour au défaut
     assert.equal((await t.put('/api/reglages/a-propos', { texte: 'x'.repeat(10_001) })).statut, 400);
 
     r = await t.put('/api/reglages/bilan', { actif: false, heure: '06:30', modele: 'opus' });
-    assert.deepEqual(r.corps.bilan, { actif: false, heure: '06:30', modele: 'opus' });
+    assert.deepEqual({ ...r.corps.bilan, notion: undefined }, { actif: false, heure: '06:30', modele: 'opus', source: 'appli', page_bilans: null, notion: undefined });
     assert.equal((await t.put('/api/reglages/bilan', { heure: '6h30' })).statut, 400);
     assert.equal((await t.put('/api/reglages/bilan', { actif: 'oui' })).statut, 400);
     assert.equal((await t.put('/api/reglages/bilan', { modele: 'un modèle; rm' })).statut, 400);
@@ -165,6 +167,71 @@ test('accueil : installation_terminee', async () => {
     assert.equal((await t.get('/api/accueil')).corps.installation_terminee, false);
     assert.deepEqual((await t.post('/api/installation/terminer', {})).corps, { terminee: true });
     assert.equal((await t.get('/api/accueil')).corps.installation_terminee, true);
+  } finally {
+    await t.fermer();
+  }
+});
+
+// ---------------------------------------------------------------- Modèles de personnalité
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+/** Dossier agents temporaire : personnalite.md, un modèle local fictif « Zed » et son contexte. */
+function agentsTemporaires({ zed = true } = {}) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mon-matin-agents-'));
+  fs.mkdirSync(path.join(d, 'personnalites'));
+  fs.writeFileSync(path.join(d, 'personnalite.md'), '# Aube, la voix du bilan du matin\n\nTexte fictif d\'Aube.\n');
+  if (zed) {
+    fs.writeFileSync(path.join(d, 'personnalites', 'zed.local.md'), '# Zed, le coach fictif\n\nTu parles comme Zed.\n');
+    fs.writeFileSync(path.join(d, 'personnalites', 'zed-contexte.local.md'), 'Zed sait que la personne fictive aime le thé.\n');
+  }
+  return d;
+}
+
+test('modèles : liste, sélection, prompt effectif avec contexte seulement pour les agents', async () => {
+  const dossierAgents = agentsTemporaires();
+  const t = await demarrerApp({ dossierAgents });
+  try {
+    let r = (await t.get('/api/reglages')).corps.personnalite;
+    assert.deepEqual(r.modeles, [{ id: 'aube', nom: 'Aube', local: false }, { id: 'zed', nom: 'Zed', local: true }]);
+    assert.equal(r.modele, 'aube');
+    assert.match(r.prompt, /Texte fictif d'Aube/);
+
+    r = (await t.put('/api/reglages/personnalite', { modele: 'zed' })).corps.personnalite;
+    assert.equal(r.modele, 'zed');
+    assert.equal(r.nom, 'Zed');
+    assert.equal(r.prompt, r.prompt_defaut);
+    assert.match(r.prompt, /Tu parles comme Zed/);
+    assert.ok(!r.prompt.includes('thé'), 'le contexte ne sort jamais de GET /api/reglages');
+
+    const ctx = (await t.get('/api/agents/contexte', { enTetes: t.agents })).corps.personnalite;
+    assert.equal(ctx.nom, 'Zed');
+    assert.match(ctx.prompt, /Tu parles comme Zed\.\n\n## Ce que Zed sait de l'utilisateur\n\nZed sait que la personne fictive aime le thé\./);
+
+    // Changer de modèle remet à zéro le nom et le prompt personnalisés.
+    await t.put('/api/reglages/personnalite', { nom: 'Rose', prompt: 'Perso.' });
+    r = (await t.put('/api/reglages/personnalite', { modele: 'aube' })).corps.personnalite;
+    assert.deepEqual([r.nom, r.personnalise, r.modele], ['Aube', false, 'aube']);
+
+    const inconnu = await t.put('/api/reglages/personnalite', { modele: 'nexistepas' });
+    assert.equal(inconnu.statut, 400);
+    assert.match(inconnu.corps.erreur ?? inconnu.texte, /nexistepas/);
+  } finally {
+    await t.fermer();
+  }
+});
+
+test('modèles : fichier absent (autre machine) → retour à Aube sans erreur', async () => {
+  const dossierAgents = agentsTemporaires();
+  const t = await demarrerApp({ dossierAgents });
+  try {
+    await t.put('/api/reglages/personnalite', { modele: 'zed' });
+    fs.rmSync(path.join(dossierAgents, 'personnalites', 'zed.local.md'));
+    const r = (await t.get('/api/reglages')).corps.personnalite;
+    assert.deepEqual([r.modele, r.nom], ['aube', 'Aube']);
+    assert.deepEqual(r.modeles.map((m) => m.id), ['aube']);
+    assert.match((await t.get('/api/agents/contexte', { enTetes: t.agents })).corps.personnalite.prompt, /Texte fictif d'Aube/);
   } finally {
     await t.fermer();
   }

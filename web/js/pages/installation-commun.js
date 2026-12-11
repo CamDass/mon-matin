@@ -169,7 +169,7 @@ export function formulaireNotion({ onSucces, libelleBouton = 'Connecter' }) {
     if (rep?.ok) {
       secret.input.value = '';
       remplir(zoneParent);
-      return onSucces(rep.pages, rep.erreurs || []);
+      return onSucces(rep.pages, rep.erreurs || [], rep.bilan_source || null);
     }
     if (rep?.besoin_parent) return afficherParent(rep);
     msg.erreur((rep?.erreurs || []).join(' ') || 'Connexion à Notion impossible.');
@@ -208,14 +208,11 @@ export function formulaireNotion({ onSucces, libelleBouton = 'Connecter' }) {
 }
 
 // ---------------------------------------------------------------- Claude
+// L'appli ne connecte pas Claude elle-même : elle détecte la session de Claude Code de la machine
+// (`claude auth status`) et explique quoi faire. « Revérifier » relit l'état.
 const aideClaude = () => [
-  h('p', {}, 'Le bilan du matin est rédigé par Claude. Ton abonnement Claude (Pro ou Max) suffit, aucune clé d’API payante n’est nécessaire. La connexion reste sur cette machine.'),
-  h('p', {}, 'Sans Claude, l’appli ne peut pas rédiger le bilan.'),
-];
-const aideJeton = () => [
-  h('p', {}, 'Utile sur un serveur sans navigateur. Sur un ordinateur où Claude Code est installé, lance cette commande, connecte-toi dans le navigateur, puis copie le jeton affiché (il commence par ', h('code', {}, 'sk-ant-oat'), ') et colle-le ici.'),
-  copiable('claude setup-token'),
-  h('p', {}, 'Une clé d’API (', h('code', {}, 'sk-ant-api…'), ') fonctionne aussi, mais elle est facturée à l’usage.'),
+  h('p', {}, 'Le bilan du matin est rédigé par Claude. Ton abonnement Claude (Pro ou Max) suffit, aucune clé d’API payante n’est nécessaire.'),
+  h('p', {}, 'L’appli ne se connecte pas à ta place : elle repère la session de Claude Code ouverte sur la machine où elle tourne, et la connexion reste sur cette machine. Sans Claude, elle ne peut pas rédiger le bilan.'),
 ];
 
 function libelleEtat(e) {
@@ -229,18 +226,13 @@ function libelleEtat(e) {
 export function panneauClaude({ onChange, titre = 'Connexion à Claude' } = {}) {
   let etat = null;
   let erreurChargement = null;
-  let lien = null;
-  let reconnecter = false;
   const msg = messages();
   const zoneStatut = h('div', { class: 'ins-statut' });
   const zoneConnexion = h('div');
-  const zoneAutre = h('div');
-  const racine = h('div', { class: 'ins-claude' }, enteteChamp({ libelle: titre, aide: aideClaude(), tag: 'strong' }), zoneStatut, msg.el, zoneConnexion, zoneAutre);
+  const racine = h('div', { class: 'ins-claude' }, enteteChamp({ libelle: titre, aide: aideClaude(), tag: 'strong' }), zoneStatut, msg.el, zoneConnexion);
 
   function majEtat(nouveau) {
     etat = nouveau;
-    lien = null;
-    reconnecter = false;
     rendre();
     onChange?.(etat);
   }
@@ -248,7 +240,6 @@ export function panneauClaude({ onChange, titre = 'Connexion à Claude' } = {}) 
   async function charger() {
     remplir(zoneStatut, h('p', { class: 'meta', role: 'status' }, 'Vérification de la connexion à Claude…'));
     remplir(zoneConnexion);
-    remplir(zoneAutre);
     try {
       etat = await api.get('/installation/claude');
       erreurChargement = null;
@@ -272,58 +263,33 @@ export function panneauClaude({ onChange, titre = 'Connexion à Claude' } = {}) 
     }
   }
 
-  function rendreConnexion() {
-    if (!etat || etat.installe === false || (etat.connecte && !reconnecter)) return remplir(zoneConnexion);
-    if (!lien) {
-      const bouton = h('button', {
-        type: 'button',
-        onclick: () => occupe(bouton, async () => {
-          msg.vider();
-          try {
-            const r = await api.post('/installation/claude/connexion');
-            lien = r?.url || null;
-            if (!lien) return msg.erreur('Claude n’a pas renvoyé de lien de connexion.');
-            rendreConnexion();
-          } catch (e) {
-            msg.erreur(e.message);
-          }
-        }),
-      }, 'Se connecter avec Claude');
-      return remplir(zoneConnexion, h('div', { class: 'ins-actions' }, bouton),
-        h('p', { class: 'meta' }, 'Un lien de connexion s’affichera ici. Tu te connectes sur le site de Claude, puis tu reviens coller le code.'));
-    }
-    const code = champTexte({ libelle: 'Code affiché par Claude', placeholder: 'Colle le code ici', autocomplete: 'off' });
-    const valider = h('button', {
+  // Bouton « Revérifier » : relit l'état sans rien modifier.
+  function boutonReverifier(secondaire = true) {
+    const bouton = h('button', {
       type: 'button',
-      onclick: () => occupe(valider, async () => {
+      class: secondaire ? 'secondaire' : '',
+      onclick: () => occupe(bouton, async () => {
         msg.vider();
-        const c = code.input.value.trim();
-        if (!c) return msg.erreur('Colle le code affiché par Claude.');
         try {
-          const r = await api.post('/installation/claude/code', { code: c });
-          if (!r?.connecte) return msg.erreur('Le code n’a pas permis de te connecter. Relance la connexion.');
+          const r = await api.get('/installation/claude');
           majEtat(r);
+          if (r.installe && !r.connecte) msg.info('Pas encore connecté. Termine la connexion dans le terminal, puis reviens ici.');
         } catch (e) {
           msg.erreur(e.message);
         }
       }),
-    }, 'Valider');
-    remplir(zoneConnexion, h('ol', { class: 'ins-etapes' },
-      h('li', {}, h('a', { class: 'bouton secondaire', href: lien, target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir la page de connexion', icone('externe', 16)),
-        h('span', { class: 'meta' }, 'Connecte-toi à Claude et autorise l’accès. La page affiche un code.')),
-      h('li', {}, code.racine, h('div', { class: 'ins-actions' }, valider))),
-    h('button', { type: 'button', class: 'lien-bouton', onclick: () => { lien = null; msg.vider(); rendreConnexion(); } }, 'Recommencer la connexion'));
+    }, 'Revérifier');
+    return bouton;
   }
 
-  function rendreAutre() {
-    if (!etat || etat.installe === false) return remplir(zoneAutre);
-    const secret = champSecret({ libelle: 'Jeton Claude ou clé d’API', placeholder: 'sk-ant-…', aide: aideJeton() });
+  function casServeur() {
+    const secret = champSecret({ libelle: 'Jeton Claude', placeholder: 'sk-ant-oat…', autocomplete: 'off' });
     const bouton = h('button', {
       type: 'button',
       onclick: () => occupe(bouton, async () => {
         msg.vider();
         const jeton = secret.input.value.trim();
-        if (!jeton) return msg.erreur('Colle un jeton ou une clé.');
+        if (!jeton) return msg.erreur('Colle d’abord le jeton affiché par Claude.');
         try {
           const r = await api.post('/installation/claude/jeton', { jeton });
           secret.input.value = '';
@@ -337,37 +303,48 @@ export function panneauClaude({ onChange, titre = 'Connexion à Claude' } = {}) 
           msg.erreur(e.message);
         }
       }),
-    }, 'Enregistrer');
-    remplir(zoneAutre, h('details', { class: 'replie ins-autre' },
-      h('summary', {}, 'Autre méthode'),
-      secret.racine, h('div', { class: 'ins-actions' }, bouton)));
+    }, 'Enregistrer le jeton');
+    return h('section', { class: 'ins-cas' },
+      h('h4', {}, 'L’appli tourne sur un serveur (sans navigateur)'),
+      h('ol', { class: 'ins-etapes' },
+        h('li', {}, 'Sur ton ordinateur, lance cette commande (Claude Code doit y être installé).', copiable('claude setup-token')),
+        h('li', {}, 'Termine dans le navigateur, puis copie le jeton affiché (il commence par ', h('code', {}, 'sk-ant-oat'), ').'),
+        h('li', {}, 'Colle-le ici.', secret.racine, h('div', { class: 'ins-actions' }, bouton),
+          h('p', { class: 'meta' }, 'Une clé d’API (', h('code', {}, 'sk-ant-api…'), ') est aussi acceptée dans ce champ.'))));
+  }
+
+  function casOrdinateur() {
+    return h('section', { class: 'ins-cas' },
+      h('h4', {}, 'L’appli tourne sur ton ordinateur'),
+      h('ol', { class: 'ins-etapes' },
+        h('li', {}, 'Installe Claude Code si besoin.', copiable('npm install -g @anthropic-ai/claude-code')),
+        h('li', {}, 'Dans un terminal, lance cette commande.', copiable('claude auth login'),
+          h('span', { class: 'meta' }, 'Termine dans la fenêtre du navigateur qui s’ouvre. Un abonnement Pro ou Max suffit, aucune clé d’API.')),
+        h('li', {}, 'Reviens ici.', h('div', { class: 'ins-actions' }, boutonReverifier(false)))));
   }
 
   function rendre() {
+    remplir(zoneConnexion);
     if (erreurChargement) {
-      remplir(zoneStatut, h('div', { class: 'ins-etat attention' }, h('p', {}, erreurChargement),
+      return remplir(zoneStatut, h('div', { class: 'ins-etat attention' }, h('p', {}, erreurChargement),
         h('button', { type: 'button', class: 'secondaire', onclick: charger }, 'Réessayer')));
-      remplir(zoneConnexion);
-      return remplir(zoneAutre);
     }
     if (!etat) return;
     if (etat.installe === false) {
-      remplir(zoneStatut, h('div', { class: 'ins-etat attention' },
-        h('p', {}, 'Claude Code n’est pas installé sur cette machine. Installe-le avec cette commande, puis vérifie à nouveau.'),
+      return remplir(zoneStatut, h('div', { class: 'ins-etat attention' },
+        h('p', {}, 'Claude Code est introuvable sur cette machine. Installe-le avec cette commande, puis vérifie à nouveau.'),
         copiable('npm install -g @anthropic-ai/claude-code'),
-        h('button', { type: 'button', class: 'secondaire', onclick: charger }, 'Vérifier à nouveau')));
-    } else if (etat.connecte) {
-      remplir(zoneStatut, h('div', { class: 'ins-etat ok' },
-        h('p', {}, libelleEtat(etat), etat.version ? h('span', { class: 'meta' }, ` · Claude Code ${etat.version}`) : null),
-        h('div', { class: 'ins-actions' },
-          !reconnecter ? h('button', { type: 'button', class: 'secondaire', onclick: () => { reconnecter = true; rendreConnexion(); } }, 'Se reconnecter') : null,
-          etat.methode === 'jeton' || etat.methode === 'cle'
-            ? h('button', { type: 'button', class: 'secondaire', onclick: oublier }, etat.methode === 'cle' ? 'Oublier la clé' : 'Oublier le jeton') : null)));
-    } else {
-      remplir(zoneStatut, h('div', { class: 'ins-etat' }, h('p', {}, 'Pas encore connecté à Claude.')));
+        h('div', { class: 'ins-actions' }, boutonReverifier())));
     }
-    rendreConnexion();
-    rendreAutre();
+    if (etat.connecte) {
+      return remplir(zoneStatut, h('div', { class: 'ins-etat ok' },
+        h('p', {}, libelleEtat(etat), etat.version ? h('span', { class: 'meta' }, ` · Claude Code ${etat.version}`) : null),
+        etat.methode === 'jeton' || etat.methode === 'cle'
+          ? h('div', { class: 'ins-actions' }, h('button', { type: 'button', class: 'secondaire', onclick: oublier }, etat.methode === 'cle' ? 'Oublier la clé' : 'Oublier le jeton'))
+          : null));
+    }
+    remplir(zoneStatut, h('div', { class: 'ins-etat' }, h('p', {}, 'Pas encore connecté à Claude. Choisis le cas qui correspond à ton installation.')));
+    remplir(zoneConnexion, casOrdinateur(), casServeur());
   }
 
   charger();

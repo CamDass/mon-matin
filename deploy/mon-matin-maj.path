@@ -1,0 +1,9 @@
+[Unit]
+Description=Mon matin : demande de mise à jour depuis l'appli
+
+[Path]
+PathExists=@DONNEES@/maj.demande
+Unit=mon-matin-maj.service
+
+[Install]
+WantedBy=paths.target

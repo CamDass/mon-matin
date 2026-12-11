@@ -2,7 +2,7 @@
 
 ## En bref
 
-Sur ton PC, prépare deux fichiers privés (jamais dans Git) : `deploy/config.prive.env` (modèle `deploy/env.example`) et ce que l'assistant sait de toi (modèle `agents/kron-contexte.exemple.md`). Puis, sur un LXC Debian vierge (section 1) :
+Sur ton PC, prépare un fichier privé (jamais dans Git) : `deploy/config.prive.env` (modèle `deploy/env.example`). Tout y est facultatif : Notion, Claude et « À propos de toi » se règlent aussi dans l'appli. Puis, sur un LXC Debian vierge (section 1) :
 
 ```bash
 apt-get update && apt-get install -y git
@@ -12,10 +12,10 @@ apt-get update && apt-get install -y git
 git clone https://github.com/<toi>/mon-matin.git /opt/mon-matin
 ```
 
-Copie les deux fichiers privés dans `/root/` du conteneur (par `scp` ou `pct push` depuis l'hôte), puis :
+Copie le fichier privé dans `/root/` du conteneur (par `scp` ou `pct push` depuis l'hôte), puis :
 
 ```bash
-bash /opt/mon-matin/deploy/install.sh --config /root/config.prive.env --kron /root/kron-contexte.md
+bash /opt/mon-matin/deploy/install.sh --config /root/config.prive.env
 ```
 
 Installe : Node 24, ffmpeg, l'appli (service `mon-matin`), Claude Code, le bilan du matin (minuteur 4 h 30), la sauvegarde (3 h 30), Tailscale. Il reste à coller les secrets (Notion, Claude, Voice Studio) dans `/etc/mon-matin/env` : voir `docs/A-CONNECTER.md`. Notion se branche ensuite avec `deploy/notion-init.mjs`, qui crée les pages si tu n'en as pas (section 8). Voice Studio s'installe sur une autre machine (section 7).
@@ -104,6 +104,8 @@ bash /opt/mon-matin/deploy/update.sh
 
 `git pull`, tests, sauvegarde de la base, redémarrage ; retour automatique à la version précédente si les tests échouent.
 
+Ou, depuis l'appli : Réglages → bouton « Mise à jour » (tout en bas). L'unité `mon-matin-maj.path` (installée par `services.sh`) surveille `maj.demande` dans le dossier des données et lance `deploy/maj-depuis-appli.sh` en root, qui exécute `update.sh` ; état et journal dans `maj.etat` et `maj.log`. Sur un serveur installé avant ce bouton, lance une fois `bash /opt/mon-matin/deploy/update.sh` pour installer l'unité.
+
 ## 7. Voice Studio (podcast audio, sur une autre VM ou LXC)
 
 Le homelab n'a pas de carte graphique : la synthèse tourne sur le processeur, lentement (compter 3 à 8 minutes par minute d'audio). Le bilan démarre à 4 h 30 et la voix a jusqu'à 2 h 30 : ça passe. Machine conseillée : Debian, 4 cœurs, 8 Go de RAM, 20 Go de disque ; en LXC, options `nesting` et `keyctl`.
@@ -163,7 +165,7 @@ Toutes les variables sont décrites dans `deploy/env.example`. Les principales :
 | `MONMATIN_VILLE`, `MONMATIN_METEO_LAT/LON` | météo du bilan |
 | `MONMATIN_VOIX_URL`, `MONMATIN_VOIX_CLE` | Voice Studio |
 
-Après modification : `systemctl restart mon-matin` (le bilan relit le fichier à chaque lancement). Ce que l'assistant sait de toi : `/etc/mon-matin/kron-contexte.md`.
+Après modification : `systemctl restart mon-matin` (le bilan relit le fichier à chaque lancement). Ce que l'assistant sait de toi : Réglages → « À propos de toi ». Un modèle de personnalité personnel : `agents/personnalites/<id>.local.md` dans `/opt/mon-matin` (voir `agents/personnalites/LISEZMOI.md`).
 
 ## Diagnostic
 

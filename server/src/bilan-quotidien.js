@@ -11,6 +11,7 @@ import { envClaude, tuer } from './claude.js';
 import { ErreurHttp } from './router.js';
 
 const INTERVALLE_MS = 30_000;
+const ATTENTE_DETECTION_MS = 60_000;
 const LIGNES_MEMOIRE = 200;
 const LIGNES_RENDUES = 20;
 const RE_ETAPE = /^\[étape\] (preparation|agents|depot|voix)\b/;
@@ -52,10 +53,14 @@ export function deduireEtape(lignes) {
   return null;
 }
 
-export function creerBilan({ db, config, reglages, serveur }) {
+/**
+ * `detectionEnCours` (facultatif) : fonction renvoyant la promesse de la détection automatique de la source
+ * (voir bilans-notion.js), ou null ; le rattrapage du démarrage l'attend.
+ */
+export function creerBilan({ db, config, reglages, serveur, detectionEnCours = null }) {
   const etat = {
     enfant: null, enCours: false, debut: null, fin: null, code: null, date: null, lignes: [], reste: '',
-    minuterie: null, passage: null, arrete: false,
+    minuterie: null, passage: null, arrete: false, enAttente: false, delaiDetection: null,
   };
 
   const lanceur = () => config.lanceurBilan
@@ -77,6 +82,15 @@ export function creerBilan({ db, config, reglages, serveur }) {
 
   function envEnfant() {
     const env = envClaude(reglages.claude(), process.env);
+    // Notion tel que configuré dans l'appli (jeton, pages) : lu par matin/preparer.mjs, retiré avant de lancer Claude (lancer.mjs).
+    const n = reglages.notion();
+    const notion = {
+      MONMATIN_NOTION_TOKEN: n.jeton,
+      MONMATIN_NOTION_OBJECTIFS: n.objectifs,
+      MONMATIN_NOTION_EMPLOI_DU_TEMPS: n.emploiDuTemps,
+      MONMATIN_NOTION_MEMOIRE: n.memoire,
+    };
+    for (const [cle, valeur] of Object.entries(notion)) if (valeur) env[cle] = valeur;
     return Object.assign(env, {
       TZ: 'Europe/Paris',
       MONMATIN_PORT: String(serveur.address()?.port ?? config.port),
@@ -121,7 +135,7 @@ export function creerBilan({ db, config, reglages, serveur }) {
   /** Prochain lancement prévu (ISO) ou null si le bilan automatique est désactivé. */
   function prochain(maintenant = new Date()) {
     const b = reglages.bilan();
-    if (!b.actif) return null;
+    if (!b.actif || b.source === 'notion') return null; // source Notion : l'appli ne lance rien
     const { date } = partiesParis(maintenant);
     const aujourdhui = instantParis(date, b.heure);
     const essaye = dernierEssai()?.date === date;
@@ -176,7 +190,7 @@ export function creerBilan({ db, config, reglages, serveur }) {
     const precedent = etat.passage;
     etat.passage = { date, heure };
     const b = reglages.bilan();
-    if (!b.actif || etat.enCours || heure < b.heure) return false;
+    if (!b.actif || b.source === 'notion' || etat.enCours || heure < b.heure) return false;
     let franchi;
     if (!precedent) franchi = true; // premier passage : rattrapage
     else if (precedent.date !== date) franchi = true;
@@ -187,17 +201,38 @@ export function creerBilan({ db, config, reglages, serveur }) {
     return true;
   }
 
+  function passage() {
+    try { verifier(); } catch (e) { if (config.journal) console.error(`bilan : ${e.message}`); }
+  }
+
   function demarrer() {
     if (!config.planificateurBilan) return;
-    try { verifier(); } catch (e) { if (config.journal) console.error(`bilan : ${e.message}`); }
-    etat.minuterie = setInterval(() => {
-      try { verifier(); } catch (e) { if (config.journal) console.error(`bilan : ${e.message}`); }
-    }, INTERVALLE_MS);
+    // Source automatique : pas de rattrapage tant que la détection de la source n'est pas finie (60 s au plus).
+    const detection = detectionEnCours?.() ?? null;
+    if (detection) {
+      etat.enAttente = true;
+      let delai;
+      const fini = () => {
+        clearTimeout(delai);
+        if (!etat.enAttente) return;
+        etat.enAttente = false;
+        passage();
+      };
+      delai = setTimeout(fini, ATTENTE_DETECTION_MS);
+      delai.unref();
+      etat.delaiDetection = delai;
+      detection.then(fini, fini);
+    } else {
+      passage();
+    }
+    etat.minuterie = setInterval(() => { if (!etat.enAttente) passage(); }, INTERVALLE_MS);
     etat.minuterie.unref();
   }
 
   function arreter() {
     etat.arrete = true;
+    etat.enAttente = false;
+    clearTimeout(etat.delaiDetection);
     if (etat.minuterie) clearInterval(etat.minuterie);
     etat.minuterie = null;
     tuer(etat.enfant);

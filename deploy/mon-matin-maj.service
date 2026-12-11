@@ -1,0 +1,7 @@
+[Unit]
+Description=Mon matin : mise à jour demandée depuis l'appli
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/bin/bash @APP@/deploy/maj-depuis-appli.sh

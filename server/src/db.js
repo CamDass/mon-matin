@@ -103,7 +103,7 @@ const MIGRATIONS = [
     valeur TEXT NOT NULL
   );
   `,
-  // 2 : liens Notion, jours de travail inconnus, notes pour Kron
+  // 2 : liens Notion, jours de travail inconnus, notes pour l'assistant
   `
   ALTER TABLE taches ADD COLUMN notion_id TEXT;
   ALTER TABLE taches ADD COLUMN notion_a_pousser INTEGER NOT NULL DEFAULT 0;
@@ -118,6 +118,46 @@ const MIGRATIONS = [
     lue_le TEXT
   );
   CREATE INDEX notes_date ON notes(cree_le);
+  `,
+  // 3 : assistant qui agit sur les notes (traitement par note, actions et opérations inverses pour annuler)
+  `
+  CREATE TABLE assistant_notes (
+    note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+    etat TEXT NOT NULL,
+    ignorees TEXT NOT NULL DEFAULT '[]',
+    erreur TEXT,
+    debut_le TEXT NOT NULL,
+    fin_le TEXT,
+    annule_le TEXT
+  );
+  CREATE TABLE assistant_actions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    libelle TEXT NOT NULL,
+    inverse TEXT NOT NULL
+  );
+  CREATE INDEX assistant_actions_note ON assistant_actions(note_id);
+  `,
+  // 4 : assistant en arbre de décision (domaine, fournisseur d'agenda, case Notion, instantanés avant/après, annulation action par action)
+  `
+  ALTER TABLE assistant_notes ADD COLUMN demandes TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE assistant_notes ADD COLUMN phrase TEXT;
+  ALTER TABLE assistant_actions ADD COLUMN domaine TEXT;
+  ALTER TABLE assistant_actions ADD COLUMN fournisseur TEXT;
+  ALTER TABLE assistant_actions ADD COLUMN notion_id TEXT;
+  ALTER TABLE assistant_actions ADD COLUMN avant TEXT;
+  ALTER TABLE assistant_actions ADD COLUMN apres TEXT;
+  ALTER TABLE assistant_actions ADD COLUMN annule_le TEXT;
+  `,
+  // 5 : Google Agenda (compte de service) : lien avec l'événement Google, genre (travail / cours = plages), envoi différé.
+  // Pas d'index unique : un événement sur plusieurs jours donne une ligne par jour avec le même google_id.
+  `
+  ALTER TABLE evenements ADD COLUMN google_id TEXT;
+  ALTER TABLE evenements ADD COLUMN google_agenda TEXT;
+  ALTER TABLE evenements ADD COLUMN genre TEXT NOT NULL DEFAULT 'evenement';
+  ALTER TABLE evenements ADD COLUMN google_a_pousser INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX evenements_google ON evenements(google_agenda, google_id);
   `,
 ];
 
@@ -141,16 +181,23 @@ export function ouvrirBase(dossierDonnees) {
   return db;
 }
 
-/** Exécute fn dans une transaction. */
+const profondeur = new WeakMap();
+
+/** Exécute fn dans une transaction (imbriquée : point de sauvegarde, annulé seul en cas d'erreur). */
 export function transaction(db, fn) {
-  db.exec('BEGIN');
+  const n = profondeur.get(db) ?? 0;
+  const nom = `sp_${n}`;
+  db.exec(n === 0 ? 'BEGIN' : `SAVEPOINT ${nom}`);
+  profondeur.set(db, n + 1);
   try {
     const r = fn();
-    db.exec('COMMIT');
+    db.exec(n === 0 ? 'COMMIT' : `RELEASE ${nom}`);
     return r;
   } catch (e) {
-    db.exec('ROLLBACK');
+    db.exec(n === 0 ? 'ROLLBACK' : `ROLLBACK TO ${nom}; RELEASE ${nom}`);
     throw e;
+  } finally {
+    profondeur.set(db, n);
   }
 }
 
@@ -182,7 +229,7 @@ export function ecrireParametre(db, cle, valeur) {
 export function viderBase(db) {
   transaction(db, () => {
     for (const t of ['taches', 'projets', 'idees', 'validations', 'bilans', 'evenements', 'vacances',
-      'travail_plages', 'travail_repos', 'travail_inconnu', 'notes', 'parametres']) {
+      'travail_plages', 'travail_repos', 'travail_inconnu', 'assistant_actions', 'assistant_notes', 'notes', 'parametres']) {
       db.exec(`DELETE FROM ${t}`);
     }
   });

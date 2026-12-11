@@ -2,16 +2,25 @@
 // et lancement / suivi du bilan du matin par l'appli.
 import { ErreurHttp } from '../router.js';
 import * as v from '../valider.js';
+import { lireCleServiceGoogle } from '../google.js';
+import { transaction } from '../db.js';
+import { idPage } from '../notion.js';
 
 const URL_GEOCODAGE = 'https://geocoding-api.open-meteo.com/v1/search';
+
+/** Personnalité sans le contexte du modèle (qui n'est jamais renvoyé au navigateur). */
+function personnalitePublique(r) {
+  const { nom, texte, prompt_defaut, personnalise, modele } = r.personnalite();
+  return { nom, prompt: texte, prompt_defaut, personnalise, modele };
+}
 
 /** Tous les réglages au format de GET /api/reglages. */
 export function lireReglages(app) {
   const r = app.reglages;
   return {
-    personnalite: r.personnalite(),
+    personnalite: { ...personnalitePublique(r), modeles: r.modeles() },
     a_propos: r.aPropos(),
-    bilan: r.bilan(),
+    bilan: { ...r.bilan(), notion: app.bilanNotion.etat() },
     meteo: r.meteo(),
     too_good_to_go: r.tooGoodToGo(),
   };
@@ -33,11 +42,96 @@ async function geocoder(app, ville) {
   return { ville: String(premier.name ?? ville), lat: premier.latitude, lon: premier.longitude };
 }
 
+const AGENDAS_GOOGLE = ['principal', 'travail', 'cours'];
+
+/** État Google au format de l'API : jamais la clé privée, seulement l'adresse du compte de service. */
+export function etatGoogle(app) {
+  const g = app.reglages.google();
+  const d = app.etat.google;
+  return {
+    configure: !!(g && g.agendas.principal),
+    client_email: g?.client_email ?? null,
+    agendas: { principal: g?.agendas.principal ?? null, travail: g?.agendas.travail ?? null, cours: g?.agendas.cours ?? null },
+    derniere: d ? { le: d.le, ok: d.ok, erreurs: d.erreurs, nombre: d.nombre } : null,
+  };
+}
+
+/** Identifiant d'agenda saisi : texte court, vide = non configuré. */
+function idAgenda(valeur, nom) {
+  const t = v.texte(valeur, `agendas.${nom}`, { max: 300 });
+  return t === undefined ? undefined : (t || null);
+}
+
 export function enregistrer(r) {
   r.get('/api/reglages', ({ app }) => lireReglages(app));
 
+  // ------------------------------------------------------------------ Google Agenda (compte de service)
+  r.get('/api/reglages/google', ({ app }) => etatGoogle(app));
+
+  r.put('/api/reglages/google', async ({ app, corps, db }) => {
+    v.objet(corps);
+    const actuel = app.reglages.google();
+    const brute = v.texte(corps.cle_json, 'cle_json', { max: 20_000 });
+    let cle = actuel ? { client_email: actuel.client_email, private_key: actuel.private_key } : null;
+    if (brute) {
+      try { cle = lireCleServiceGoogle(brute); } catch (e) { throw new ErreurHttp(400, e.message); }
+    }
+    if (!cle) throw new ErreurHttp(400, 'Colle la clé JSON du compte de service (fichier téléchargé depuis Google Cloud).');
+
+    const demandes = corps.agendas === undefined ? {} : v.objet(corps.agendas);
+    const agendas = { ...(actuel?.agendas ?? { principal: null, travail: null, cours: null }) };
+    for (const nom of AGENDAS_GOOGLE) {
+      const valeur = idAgenda(demandes[nom], nom);
+      if (valeur !== undefined) agendas[nom] = valeur;
+    }
+    const remplis = AGENDAS_GOOGLE.map((n) => agendas[n]).filter(Boolean);
+    if (new Set(remplis).size !== remplis.length) throw new ErreurHttp(400, 'Les agendas principal, travail et cours doivent être trois agendas différents.');
+
+    // La clé est enregistrée même si un agenda échoue : on peut ainsi lire l'adresse à laquelle partager l'agenda.
+    const ancienPrincipal = actuel?.agendas.principal ?? null;
+    app.reglages.ecrireGoogle({ client_email: cle.client_email, private_key: cle.private_key, agendas });
+    if (ancienPrincipal && agendas.principal && ancienPrincipal !== agendas.principal) {
+      db.prepare("UPDATE evenements SET google_agenda = ? WHERE source = 'google' AND google_a_pousser = 1").run(agendas.principal);
+    }
+
+    const resultats = {};
+    const client = app.clientGoogle();
+    for (const nom of AGENDAS_GOOGLE) {
+      if (!agendas[nom]) continue;
+      try {
+        await client.tester(agendas[nom]);
+        resultats[nom] = { ok: true };
+      } catch (e) {
+        resultats[nom] = { ok: false, erreur: e.message };
+      }
+    }
+    app.relancerGoogle();
+    return { ...etatGoogle(app), resultats };
+  });
+
+  r.delete('/api/reglages/google', ({ app, db }) => {
+    app.reglages.oublierGoogle();
+    transaction(db, () => { db.prepare("DELETE FROM evenements WHERE source = 'google'").run(); });
+    app.etat.google = null;
+    app.relancerGoogle();
+    return etatGoogle(app);
+  });
+
+  r.post('/api/reglages/google/synchroniser', async ({ app }) => {
+    if (!app.googleConfigure()) throw new ErreurHttp(503, 'Google Agenda n’est pas configuré : colle la clé du compte de service et indique ton agenda.');
+    const d = await app.synchroniserGoogle();
+    return { ...etatGoogle(app), derniere: d ? { le: d.le, ok: d.ok, erreurs: d.erreurs, nombre: d.nombre } : null };
+  });
+
   r.put('/api/reglages/personnalite', ({ app, corps }) => {
     v.objet(corps);
+    const modele = v.texte(corps.modele, 'modele', { max: 60, nul: false });
+    if (modele !== undefined) {
+      const ids = app.reglages.modeles().map((m) => m.id);
+      if (!ids.includes(modele)) throw new ErreurHttp(400, `Modèle inconnu : « ${modele} ». Modèles disponibles : ${ids.join(', ')}`);
+      app.reglages.ecrirePersonnalite({ modele });
+      return lireReglages(app);
+    }
     const nom = v.texte(corps.nom, 'nom', { max: 60, nul: false });
     let prompt = v.texte(corps.prompt, 'prompt', { max: 20_000 });
     if (prompt !== undefined && (prompt === null || prompt === app.reglages.personnalite().prompt_defaut)) prompt = null;
@@ -52,9 +146,14 @@ export function enregistrer(r) {
     return lireReglages(app);
   });
 
-  r.put('/api/reglages/bilan', ({ app, corps }) => {
+  r.put('/api/reglages/bilan', async ({ app, corps }) => {
     v.objet(corps);
     const partiel = {};
+    const avant = app.reglages.bilan();
+    const source = v.choix(corps.source, 'source', ['appli', 'notion']);
+    let page = v.texte(corps.page_bilans, 'page_bilans', { max: 500 });
+    if (page && !idPage(page)) throw new ErreurHttp(400, "« page_bilans » doit être l'adresse d'une page Notion (ou son identifiant)");
+    if (page) page = idPage(page);
     const actif = v.booleen(corps.actif, 'actif');
     const heure = v.heure(corps.heure, 'heure');
     const modele = v.texte(corps.modele, 'modele', { max: 60, nul: false });
@@ -63,7 +162,15 @@ export function enregistrer(r) {
     if (actif !== undefined) partiel.actif = actif;
     if (heure !== undefined) partiel.heure = heure;
     if (modele !== undefined) partiel.modele = modele;
+    if (source !== undefined) partiel.source = source;
+    if (page !== undefined) partiel.page_bilans = page;
     app.reglages.ecrireBilan(partiel);
+    const apres = app.reglages.bilan();
+    if (apres.page_bilans !== avant.page_bilans) app.bilanNotion.oublierPage();
+    // Passage à « Lu dans Notion » (ou autre page) : première récupération tout de suite.
+    if (apres.source === 'notion' && (avant.source !== 'notion' || apres.page_bilans !== avant.page_bilans)) {
+      await app.bilanNotion.synchroniser().catch(() => {});
+    }
     return lireReglages(app);
   });
 
@@ -97,7 +204,12 @@ export function enregistrer(r) {
   });
 
   // ------------------------------------------------------------------ Bilan du matin
-  r.post('/api/bilan/lancer', ({ app }) => app.bilan.lancer());
+  r.post('/api/bilan/lancer', ({ app }) => {
+    if (app.reglages.bilan().source === 'notion') {
+      throw new ErreurHttp(409, "Le bilan est lu dans Notion : l'appli n'en rédige pas. Utilise « Récupérer depuis Notion », ou choisis « Rédigé par cette appli » dans les réglages.");
+    }
+    return app.bilan.lancer();
+  });
 
   r.get('/api/bilan/execution', ({ app }) => app.bilan.execution());
 }

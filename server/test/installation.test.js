@@ -38,8 +38,9 @@ test('installation : état initial', async () => {
     assert.deepEqual(r.corps, {
       terminee: false,
       notion: { configure: false, source: null, fin_jeton: null, pages: { objectifs: null, emploi_du_temps: null, memoire: null } },
-      claude: { installe: true, version: '9.9.9', connecte: false, methode: null, abonnement: null, connexion_en_cours: false },
+      claude: { installe: true, version: '9.9.9', connecte: false, methode: null, abonnement: null },
       a_propos: { rempli: false },
+      bilan_source: 'appli',
     });
     await t.put('/api/reglages/a-propos', { texte: 'Quelques mots.' });
     assert.equal((await t.get('/api/installation')).corps.a_propos.rempli, true);
@@ -122,33 +123,22 @@ test('Notion : pages du même nom reprises ; adresse de parent invalide', async 
   }
 });
 
-test('Claude : connexion à l\'abonnement sans terminal (URL, code refusé puis accepté)', async () => {
+test('Claude : détecte la session de la machine, sans pilotage de la connexion', async () => {
   deconnecter();
   const t = await demarrerApp();
   try {
-    // Pas de connexion en cours : le code est refusé.
-    assert.equal((await t.post('/api/installation/claude/code', { code: 'bon-code' })).statut, 409);
+    let r = await t.get('/api/installation/claude');
+    assert.deepEqual(r.corps, { installe: true, version: '9.9.9', connecte: false, methode: null, abonnement: null });
+    // Les anciennes routes de connexion pilotée n'existent plus.
+    assert.equal((await t.post('/api/installation/claude/connexion', {})).statut, 404);
+    assert.equal((await t.post('/api/installation/claude/code', { code: 'x' })).statut, 404);
 
-    let r = await t.post('/api/installation/claude/connexion', {});
-    assert.equal(r.statut, 200);
-    assert.match(r.corps.url, /^https:\/\/claude\.com\/cai\/oauth\/authorize\?/);
-    assert.equal((await t.get('/api/installation/claude')).corps.connexion_en_cours, true);
-
-    assert.equal((await t.post('/api/installation/claude/code', {})).statut, 400);
-    r = await t.post('/api/installation/claude/code', { code: 'mauvais-code' });
-    assert.equal(r.statut, 400);
-    assert.match(r.corps.erreur, /^Code refusé/);
-    assert.ok(!r.texte.includes('mauvais-code'), 'le code collé n\'est jamais renvoyé');
-
-    // Le processus s'est arrêté : on relance, puis le bon code connecte.
-    await t.post('/api/installation/claude/connexion', {});
-    r = await t.post('/api/installation/claude/code', { code: 'bon-code' });
-    assert.equal(r.statut, 200);
-    assert.deepEqual(r.corps, { installe: true, version: '9.9.9', connecte: true, methode: 'compte', abonnement: 'pro', connexion_en_cours: false });
+    // L'utilisateur se connecte dans un terminal : « Revérifier » le voit.
+    fs.writeFileSync(path.join(dossierClaude, 'connecte'), '1');
+    r = await t.get('/api/installation/claude');
+    assert.deepEqual(r.corps, { installe: true, version: '9.9.9', connecte: true, methode: 'compte', abonnement: 'pro' });
     sansSecret(r);
-    const etat = await t.get('/api/installation');
-    assert.equal(etat.corps.claude.connecte, true);
-    sansSecret(etat);
+    sansSecret(await t.get('/api/installation'));
   } finally {
     deconnecter();
     await t.fermer();
@@ -191,9 +181,6 @@ test('Claude : exécutable absent', async () => {
     const r = await t.get('/api/installation/claude');
     assert.equal(r.statut, 200);
     assert.deepEqual([r.corps.installe, r.corps.connecte, r.corps.version], [false, false, null]);
-    const c = await t.post('/api/installation/claude/connexion', {});
-    assert.equal(c.statut, 409);
-    assert.equal(c.corps.erreur, "Claude Code n'est pas installé : npm install -g @anthropic-ai/claude-code");
   } finally {
     await t.fermer();
   }

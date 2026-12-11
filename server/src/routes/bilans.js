@@ -17,6 +17,14 @@ export function enregistrer(r) {
     return bilanSortie(l, config.dossierDonnees);
   });
 
+  // Récupère maintenant les bilans de la page Notion (mode « Lu dans Notion » seulement).
+  r.post('/api/bilans/notion', async ({ app }) => {
+    if (app.reglages.bilan().source !== 'notion') {
+      throw new ErreurHttp(409, "Le bilan est rédigé par l'appli : choisis « Lu dans Notion » dans les réglages pour récupérer ceux de Notion.");
+    }
+    return app.bilanNotion.synchroniser();
+  });
+
   r.get('/api/bilans/:date', ({ db, config, params }) => {
     const l = lireBilan(db, dateParam(params.date));
     if (!l) throw new ErreurHttp(404, `aucun bilan pour le ${params.date}`);

@@ -12,12 +12,40 @@ export const BILAN_DEFAUT = { actif: true, heure: '05:00', modele: 'sonnet' };
 export const NOM_DEFAUT = 'Assistant';
 
 /** Prompt de personnalité fourni avec l'appli (agents/personnalite.md), vide s'il manque. */
-export function promptParDefaut() {
+export function promptParDefaut(dossierAgents = path.join(RACINE, 'agents')) {
   try {
-    return fs.readFileSync(path.join(RACINE, 'agents', 'personnalite.md'), 'utf8').trim();
+    return fs.readFileSync(path.join(dossierAgents, 'personnalite.md'), 'utf8').trim();
   } catch {
     return '';
   }
+}
+
+const lireTexte = (fichier) => {
+  try {
+    return fs.readFileSync(fichier, 'utf8').trim();
+  } catch {
+    return null;
+  }
+};
+
+/** Nom d'un modèle : le titre « # Nom, … » avant la première virgule, ou le titre entier. */
+const nomDuTitre = (texte, repli) => texte?.match(/^#\s+([^,\r\n]+)/m)?.[1]?.trim() || repli;
+
+/** Modèles de personnalité : Aube (dépôt) puis ceux de agents/personnalites/<id>.local.md (cette machine seulement). */
+export function listerModeles(dossierAgents = path.join(RACINE, 'agents')) {
+  const modeles = [{ id: 'aube', nom: 'Aube', local: false }];
+  let fichiers = [];
+  try {
+    fichiers = fs.readdirSync(path.join(dossierAgents, 'personnalites'));
+  } catch { /* pas de dossier : seulement Aube */ }
+  for (const f of fichiers.sort()) {
+    if (!f.endsWith('.local.md') || f.endsWith('-contexte.local.md')) continue;
+    const id = f.slice(0, -'.local.md'.length);
+    const texte = lireTexte(path.join(dossierAgents, 'personnalites', f));
+    if (texte === null) continue;
+    modeles.push({ id, nom: nomDuTitre(texte, id), local: true });
+  }
+  return modeles;
 }
 
 /** Fin d'un secret (4 derniers caractères), jamais plus. */
@@ -27,6 +55,7 @@ const objet = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
 export function creerReglages(db, config) {
   const env = config.env ?? {};
+  const dossierAgents = config.dossierAgents ?? path.join(RACINE, 'agents');
   const lire = (cle) => objet(lireParametre(db, cle, {}));
 
   const api = {
@@ -56,6 +85,42 @@ export function creerReglages(db, config) {
       ecrireParametre(db, 'notion', { jeton: null, objectifs: null, emploi_du_temps: null, memoire: null, parent: null });
     },
 
+    /**
+     * Google Agenda (compte de service) : { client_email, private_key, agendas: { principal, travail, cours } } ou null
+     * si aucune clé n'est enregistrée. La clé privée ne quitte jamais le serveur.
+     */
+    google() {
+      const b = lire('google');
+      if (typeof b.client_email !== 'string' || typeof b.private_key !== 'string' || !b.client_email || !b.private_key) return null;
+      const a = objet(b.agendas);
+      const id = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+      return { client_email: b.client_email, private_key: b.private_key, agendas: { principal: id(a.principal), travail: id(a.travail), cours: id(a.cours) } };
+    },
+    ecrireGoogle(valeur) {
+      ecrireParametre(db, 'google', valeur);
+    },
+    oublierGoogle() {
+      ecrireParametre(db, 'google', null);
+    },
+
+    /**
+     * Google Agenda (compte de service) : { client_email, private_key, agendas: { principal, travail, cours } } ou null
+     * si aucune clé n'est enregistrée. La clé privée ne quitte jamais le serveur.
+     */
+    google() {
+      const b = lire('google');
+      if (typeof b.client_email !== 'string' || typeof b.private_key !== 'string' || !b.client_email || !b.private_key) return null;
+      const a = objet(b.agendas);
+      const id = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+      return { client_email: b.client_email, private_key: b.private_key, agendas: { principal: id(a.principal), travail: id(a.travail), cours: id(a.cours) } };
+    },
+    ecrireGoogle(valeur) {
+      ecrireParametre(db, 'google', valeur);
+    },
+    oublierGoogle() {
+      ecrireParametre(db, 'google', null);
+    },
+
     /** { methode: 'compte'|'jeton'|'cle'|null, jeton?, cle?, source } */
     claude() {
       const oauth = (env.CLAUDE_CODE_OAUTH_TOKEN ?? '').trim();
@@ -71,22 +136,48 @@ export function creerReglages(db, config) {
       ecrireParametre(db, 'claude', valeur);
     },
 
-    /** { nom, prompt (effectif), prompt_defaut, personnalise } */
+    /** Modèles disponibles sur cette machine. */
+    modeles() {
+      return listerModeles(dossierAgents);
+    },
+    /**
+     * { nom, prompt (effectif, avec le contexte du modèle local), prompt_defaut (texte du modèle, sans contexte),
+     *   texte (prompt sans contexte), personnalise, modele }. Fichiers relus à chaque appel ; modèle introuvable : retour à Aube.
+     */
     personnalite() {
       const b = lire('personnalite');
-      const defaut = promptParDefaut();
+      const demande = typeof b.modele === 'string' && b.modele ? b.modele : 'aube';
+      const trouve = api.modeles().find((m) => m.id === demande);
+      const modele = trouve ?? { id: 'aube', nom: 'Aube', local: false };
+      let defaut;
+      let contexte = null;
+      if (modele.local) {
+        defaut = lireTexte(path.join(dossierAgents, 'personnalites', `${modele.id}.local.md`)) ?? '';
+        contexte = lireTexte(path.join(dossierAgents, 'personnalites', `${modele.id}-contexte.local.md`)) || null;
+      } else {
+        defaut = promptParDefaut(dossierAgents);
+      }
       const perso = typeof b.prompt === 'string' && b.prompt.trim() ? b.prompt : null;
+      const base = perso ?? defaut;
       return {
-        nom: typeof b.nom === 'string' && b.nom.trim() ? b.nom.trim() : NOM_DEFAUT,
-        prompt: perso ?? defaut,
+        texte: base,
+        nom: typeof b.nom === 'string' && b.nom.trim() ? b.nom.trim() : (modele.local ? modele.nom : (nomDuTitre(defaut, '') || NOM_DEFAUT)),
+        prompt: contexte && modele.local ? `${base}\n\n## Ce que ${modele.nom} sait de l'utilisateur\n\n${contexte}` : base,
         prompt_defaut: defaut,
         personnalise: perso !== null,
+        modele: modele.id,
       };
     },
-    ecrirePersonnalite({ nom, prompt }) {
+    ecrirePersonnalite({ nom, prompt, modele }) {
       const b = lire('personnalite');
+      // Changer de modèle repart de zéro : ni nom ni prompt personnalisés.
+      if (modele !== undefined) {
+        ecrireParametre(db, 'personnalite', { modele, nom: null, prompt: null });
+        return;
+      }
       ecrireParametre(db, 'personnalite', {
-        nom: nom === undefined ? (b.nom ?? NOM_DEFAUT) : nom,
+        modele: b.modele ?? 'aube',
+        nom: nom === undefined ? (b.nom ?? null) : nom,
         prompt: prompt === undefined ? (b.prompt ?? null) : prompt,
       });
     },
@@ -99,18 +190,31 @@ export function creerReglages(db, config) {
       ecrireParametre(db, 'a_propos', texte);
     },
 
-    /** { actif, heure, modele } : MONMATIN_CLAUDE_MODELE prime sur le modèle enregistré. */
+    /** { actif, heure, modele, source, page_bilans } : MONMATIN_CLAUDE_MODELE prime sur le modèle enregistré. */
     bilan() {
       const b = lire('bilan');
       return {
         actif: typeof b.actif === 'boolean' ? b.actif : BILAN_DEFAUT.actif,
         heure: typeof b.heure === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.heure) ? b.heure : BILAN_DEFAUT.heure,
         modele: (env.MONMATIN_CLAUDE_MODELE ?? '').trim() || (typeof b.modele === 'string' && b.modele ? b.modele : BILAN_DEFAUT.modele),
+        // 'appli' : l'appli rédige son bilan ; 'notion' : elle affiche ceux de la page Notion (page_bilans : id mémorisé ou null = recherche).
+        source: b.source === 'notion' ? 'notion' : 'appli',
+        page_bilans: idPage(b.page_bilans) || null,
       };
+    },
+    /** Vrai si l'utilisateur (ou la détection automatique) a enregistré une source : elle ne change alors plus toute seule. */
+    sourceChoisie() {
+      const s = lire('bilan').source;
+      return s === 'appli' || s === 'notion';
     },
     ecrireBilan(partiel) {
       const b = lire('bilan');
-      ecrireParametre(db, 'bilan', { actif: b.actif ?? BILAN_DEFAUT.actif, heure: b.heure ?? BILAN_DEFAUT.heure, modele: b.modele ?? BILAN_DEFAUT.modele, ...partiel });
+      // La source n'est enregistrée que si elle a été choisie : enregistrer l'heure ne vaut pas choisir « appli ».
+      ecrireParametre(db, 'bilan', {
+        actif: b.actif ?? BILAN_DEFAUT.actif, heure: b.heure ?? BILAN_DEFAUT.heure, modele: b.modele ?? BILAN_DEFAUT.modele,
+        ...(b.source === 'appli' || b.source === 'notion' ? { source: b.source } : {}),
+        page_bilans: b.page_bilans ?? null, ...partiel,
+      });
     },
 
     /** { ville, lat, lon } ou null ; MONMATIN_VILLE / MONMATIN_METEO_LAT / MONMATIN_METEO_LON priment. */
@@ -159,7 +263,7 @@ export function creerReglages(db, config) {
     secrets() {
       const n = api.notion();
       const c = api.claude();
-      return [api.jetonAgents(), n.jeton, c.jeton, c.cle].filter((s) => s && s.length >= 8);
+      return [api.jetonAgents(), n.jeton, c.jeton, c.cle, api.google()?.private_key].filter((s) => s && s.length >= 8);
     },
   };
   api.jetonAgents(); // génère le jeton dès l'ouverture si besoin

@@ -31,7 +31,7 @@ function projetsActifs(db) {
 /** Données communes à l'accueil et au widget. */
 function etatDuMoment(db, maintenant) {
   const aujourdhui = dateLocale(maintenant);
-  const { aJour, jours } = calculerJours(db, aujourdhui, 7);
+  const { aJour, jours } = calculerJours(db, aujourdhui, 7, aujourdhui);
   const statut = statutActuel(jours[0], jours[1], maintenant);
   const prochains = prochainsElements(jours, maintenant, 6);
   return { aujourdhui, aJour, jours, statut, prochains };
@@ -46,7 +46,7 @@ export function enregistrer(r) {
     const { aujourdhui, aJour, jours, statut, prochains } = etatDuMoment(db, maintenant);
 
     const ligne = lireBilan(db, aujourdhui);
-    let bilan = { date: aujourdhui, disponible: false, lu: false, lu_le: null, accroche: null, mots: null };
+    let bilan = { date: aujourdhui, disponible: false, lu: false, lu_le: null, accroche: null, mots: null, avec_texte: false, source: null };
     let meteo = null;
     if (ligne) {
       let contenu = {};
@@ -58,6 +58,9 @@ export function enregistrer(r) {
         lu_le: ligne.lu_le ?? null,
         accroche: accroche(contenu),
         mots: nombreMots(contenu),
+        // Sans texte de podcast (bilan lu dans Notion avant que le texte n'y soit) : pas de bouton « Écouter ».
+        avec_texte: !!contenu.podcast?.texte,
+        source: contenu.source ?? null,
       };
       const m = contenu.meteo;
       if (m && typeof m === 'object') {
@@ -75,6 +78,7 @@ export function enregistrer(r) {
       prochains,
       aujourdhui: jours[0],
       demain: jours[1],
+      apres_demain: jours[2],
       a_valider: compterAValider(db),
       taches_du_jour: tachesDuJour(db),
       projets_actifs: projetsActifs(db).map((p) => ({

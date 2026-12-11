@@ -67,6 +67,17 @@ export function clientNotion(jeton, options = {}) {
     blocs,
     /** Coche ou décoche un bloc to_do. */
     cocher: (id, coche) => appel('PATCH', `/blocks/${id}`, { to_do: { checked: !!coche } }),
+    /** Archive un bloc (équivalent de la corbeille de Notion) ou le restaure (`archive: false`). */
+    archiver: (id, archive = true) => appel('PATCH', `/blocks/${id}`, { archived: !!archive }),
+    /** Change le texte et/ou l'état d'une case. */
+    majCase: (id, { titre, coche } = {}) => appel('PATCH', `/blocks/${id}`, {
+      to_do: { ...(titre !== undefined ? { rich_text: [{ type: 'text', text: { content: titre } }] } : {}), ...(coche !== undefined ? { checked: !!coche } : {}) },
+    }),
+    /** Ajoute des blocs enfants à `parentId`, après le bloc `apres` si fourni (sinon à la fin). → liste des blocs créés. */
+    async ajouterEnfants(parentId, enfants, apres) {
+      const r = await appel('PATCH', `/blocks/${parentId}/children`, { children: enfants, ...(apres ? { after: apres } : {}) });
+      return r?.results ?? [];
+    },
   };
 }
 
@@ -117,7 +128,7 @@ export function enMarkdown(blocsListe, retrait = '') {
 
 const PRIORITE_COULEUR = { red: 'critique', orange: 'critique', yellow: 'important', brown: 'important', blue: 'rappel', purple: 'rappel', green: 'rappel', gray: 'rappel' };
 
-function prioriteDepuisTexte(t) {
+export function prioriteDepuisTexte(t) {
   const s = t.toLocaleLowerCase('fr');
   if (/critique|urgent/.test(s)) return 'critique';
   if (/important/.test(s)) return 'important';

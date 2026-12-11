@@ -139,6 +139,10 @@ test('statut_actuel à plusieurs heures : nuit, trajet, travail, libre, cours, �
   assert.deepEqual(a.capture_planning, { demandee: true, message: "Ton planning de travail s'arrête demain, samedi 28 novembre." });
   assert.equal(a.aujourdhui.date, '2026-11-27');
   assert.equal(a.demain.date, '2026-11-28');
+  assert.deepEqual(Object.keys(a.demain).sort(), Object.keys(a.aujourdhui).sort());
+  assert.ok(Array.isArray(a.demain.creneaux_libres) && Array.isArray(a.demain.evenements));
+  assert.equal(a.apres_demain.date, '2026-11-29');
+  assert.deepEqual(Object.keys(a.apres_demain).sort(), Object.keys(a.aujourdhui).sort());
 
   a = await accueil('13:10');
   assert.deepEqual(a.statut_actuel, { type: 'libre', libelle: 'Libre', depuis: '13:00', jusqu_a: '13:30', suite: 'Cours à 14 h' });
@@ -177,7 +181,7 @@ test('accueil : forme complète', async () => {
   const a = await accueil('10:05');
   for (const k of ['maintenant', 'salutation', 'date_libelle', 'statut_actuel', 'bilan', 'meteo', 'prochains', 'aujourdhui', 'demain',
     'a_valider', 'taches_du_jour', 'projets_actifs', 'capture_planning']) assert.ok(k in a, k);
-  assert.deepEqual(a.bilan, { date: '2026-11-27', disponible: false, lu: false, lu_le: null, accroche: null, mots: null });
+  assert.deepEqual(a.bilan, { date: '2026-11-27', disponible: false, lu: false, lu_le: null, accroche: null, mots: null, avec_texte: false, source: null });
   assert.equal(a.meteo, null);
   assert.deepEqual(a.taches_du_jour.map((x) => x.titre), ['Critique']);
   assert.deepEqual(a.projets_actifs, [{ id: p.id, titre: 'Actif', avancement: 0, priorite: 'critique', prochaine_action: null }]);

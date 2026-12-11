@@ -1,6 +1,7 @@
 // Accès aux données et mise en forme selon le contrat (docs/API.md).
-import { nouvelId } from './db.js';
+import { nouvelId, transaction } from './db.js';
 import { ajouterJours, iso } from './dates.js';
+import { ErreurHttp } from './router.js';
 
 export const ORDRE_PRIORITE = { critique: 0, important: 1, rappel: 2 };
 
@@ -49,6 +50,44 @@ export function creerTache(db, { titre, priorite = 'important', projet_id = null
     .run(id, titre, priorite, fait ? 1 : 0, fait ? (fait_le ?? cree_le) : null, projet_id, echeance, duree_min, note, origine, cree_le, ordre);
   if (projet_id) toucherProjet(db, projet_id);
   return lireTache(db, id);
+}
+
+/** Construit un UPDATE à partir des champs définis (les `undefined` sont ignorés). */
+export function majPartielle(db, table, id, champs) {
+  const cles = Object.keys(champs).filter((k) => champs[k] !== undefined);
+  if (!cles.length) return;
+  db.prepare(`UPDATE ${table} SET ${cles.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
+    .run(...cles.map((k) => champs[k]), id);
+}
+
+/**
+ * Met à jour une tâche (`avant` = sa version actuelle). `fait` (booléen ou undefined) règle fait / fait_le ;
+ * une case venue de Notion dont l'état change est marquée « à pousser ». Renvoie vrai si elle l'est :
+ * l'appelant lance alors app.pousserNotion().
+ */
+export function majTache(db, avant, champs, fait) {
+  const c = { ...champs };
+  if (fait !== undefined) {
+    c.fait = fait ? 1 : 0;
+    c.fait_le = fait ? (avant.fait ? avant.fait_le : iso()) : null;
+    const notionId = db.prepare('SELECT notion_id FROM taches WHERE id = ?').get(avant.id)?.notion_id ?? null;
+    if (notionId && fait !== avant.fait) c.notion_a_pousser = 1;
+  }
+  transaction(db, () => {
+    majPartielle(db, 'taches', avant.id, c);
+    for (const p of new Set([avant.projet_id, c.projet_id].filter(Boolean))) toucherProjet(db, p);
+  });
+  return !!c.notion_a_pousser;
+}
+
+/**
+ * Supprime une tâche ; par défaut une case Notion ne se supprime que dans Notion (409).
+ * `forcer` : l'appelant a déjà archivé la case dans Notion (assistant des notes) et ne retire que la ligne locale.
+ */
+export function supprimerTache(db, t, { forcer = false } = {}) {
+  if (t.origine === 'notion' && !forcer) throw new ErreurHttp(409, 'cette tâche vient de ta page Notion « objectif » : supprime-la dans Notion');
+  db.prepare('DELETE FROM taches WHERE id = ?').run(t.id);
+  if (t.projet_id) toucherProjet(db, t.projet_id);
 }
 
 /** Tâches du jour : non faites, critiques puis importantes, échéance la plus proche d'abord (5 max). */

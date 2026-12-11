@@ -11,7 +11,8 @@ Conteneur LXC « mon-matin » (Debian, Proxmox)
                          ├─ /audio/*   podcasts audio (m4a)
                          └─ SQLite     /var/lib/mon-matin/mon-matin.db (NVMe)
                                        archives, audio, sauvegardes → HDD 4 To (lien)
-   Google Agenda ──(iCal secret, 15 min)──► événements
+   Google Agenda ◄──(API, compte de service, 5 min)──► événements, plages Travail / Cours (lecture et écriture)
+   Flux iCal secrets (15 min) ──► événements (lecture, facultatif)
    Notion ◄──(API, 10 min)──► tâches (page Objectifs, coches dans les deux sens)
                               travail, repos, vacances (page Emploi du temps, lecture)
    mon-matin-bilan.timer (4 h 30) → matin/lancer.sh
@@ -21,6 +22,14 @@ Conteneur LXC « mon-matin » (Debian, Proxmox)
         4. voix.mjs ──────► Voice Studio (autre VM, processeur) → audio/AAAA-MM-JJ.m4a
 ```
 
+### Bilans lus dans Notion (source « notion »)
+
+Une tâche planifiée Claude dans le cloud peut écrire le bilan chaque matin dans une page Notion (« Mémoire des 7 derniers bilans »). Le réglage `bilan.source = 'notion'` fait de l'appli un lecteur : `server/src/bilans-notion.js` lit la page (recherche automatique ou adresse enregistrée), analyse les blocs (fonction pure `analyserBlocs`), convertit chaque entrée au format bilan de l'appli (`versBilan`, `source: 'notion'`, rien d'inventé) et l'écrit selon des règles qui ne perdent jamais un texte ni `lu_le` (`decider`, `importerBilansNotion`). Le planificateur de `bilan-quotidien.js` ne lance alors plus rien (pas de doublon ni de consommation Claude). Synchro : démarrage, 10 min, 2 min de 6 h à 10 h tant que le texte du jour manque. Détail des règles : `docs/API.md`, « Bilans lus dans Notion ». En source « appli » (défaut), rien ne change : les agents rédigent le bilan.
+
+Si aucune source n'a jamais été choisie et que Notion est connecté, `detecterSource()` (`bilans-notion.js`) passe seule en source `notion` quand la page contient un bilan lisible, et le rattrapage du planificateur l'attend (60 s au plus) ; en source `notion`, les Réglages masquent Assistant, À propos de toi, Météo et Too Good To Go, qui ne servent qu'à la rédaction par l'appli (`/api/agents/contexte` → `matin/preparer.mjs`).
+
+`bilan-quotidien.js` transmet à `matin/lancer.mjs` la configuration Notion enregistrée dans l'appli par variables d'environnement `MONMATIN_NOTION_*` (jeton masqué dans le journal) ; `lancer.mjs` les retire de l'environnement de `claude` (`envSansNotion`) : seul `preparer.mjs` les lit.
+
 ## Filières (onglets de l'appli)
 
 | Onglet | Contenu |
@@ -28,23 +37,64 @@ Conteneur LXC « mon-matin » (Debian, Proxmox)
 | Accueil | ce que tu fais maintenant (cours, travail, trajet, libre jusqu'à…), bilan du jour (à écouter s'il n'est pas lu, résumé sinon), prochains événements, priorités, nombre à valider |
 | Bilan | podcast (audio si disponible, sinon voix du téléphone), météo, actualités, mails, mot du jour, historique de tous les bilans |
 | Projets | projets avec avancement calculé par leurs tâches, tâches seules, idées mises de côté (convertibles en tâche ou projet) |
-| Agenda | semaine : cours fixes, travail, événements Google, créneaux libres, charge |
+| Agenda | semaine : cours fixes (ou agenda Cours de Google), travail (Notion ou agenda Travail de Google), événements Google, créneaux libres, charge |
 | À valider | dates repérées dans les mails et questions des agents, Oui / Non, ajout à Google Agenda |
 
 ## Choix
 
 - **Un seul service Node sans dépendance** : `git pull` suffit, rien à compiler, rien à mettre à jour côté npm. `node:sqlite` est intégré à Node depuis la 22.
 - **Tailscale fait l'authentification** (seuls tes appareils atteignent l'adresse) ; option `MONMATIN_LOGINS` pour n'accepter que ton compte. Pas de mot de passe dans l'appli. Le chiffrement côté client de la version FTP n'est plus utile ici.
-- **Google Agenda en lecture par iCal secret** : aucune autorisation OAuth à gérer. L'ajout d'un événement passe par un lien pré-rempli dans « À valider ».
+- **Google Agenda par compte de service** (`server/src/google.js`, `synchro-google.js`) : l'appli tourne sans écran, donc pas d'OAuth navigateur. Une clé JSON (Réglages) signe un JWT RS256 (`node:crypto`) échangé contre un jeton sur l'URL de Google écrite en dur ; l'utilisateur partage ses agendas avec l'adresse du compte. Trois agendas : `principal` (événements ; c'est là que l'assistant écrit), `travail` et `cours` (facultatifs) dont les événements horaires deviennent des plages du planning (genre `travail` / `cours` dans `evenements`, jamais affichés deux fois). Lecture toutes les 5 min (-7 / +120 jours, une synchro à la fois, id local conservé, agenda en erreur = événements précédents gardés). Les flux iCal secrets restent possibles ; un événement présent dans les deux (même UID, même jour) n'est servi qu'une fois, Google gagne (filtre à la lecture, rien n'est supprimé). Écriture : fournisseur `google` (ci-dessous) ; une écriture faite pendant une synchro n'est jamais effacée (compteur d'écritures : la liste lue avant l'écriture est jetée et relue).
 - **Mémoire** : toute l'histoire dans SQLite + fichiers JSON sur le HDD (voir plus bas).
 - **Notion reste ta source** pour les objectifs et l'emploi du temps : tu continues d'écrire là-bas, l'appli recopie.
 
 ## L'assistant et sa mémoire
 
-- La personnalité est dans `agents/kron.md` (dépôt, sans donnée personnelle) ; ce qu'il sait de toi est dans `/etc/mon-matin/kron-contexte.md` (hors dépôt).
+- La personnalité se choisit dans Réglages : Aube (`agents/personnalite.md`, dans le dépôt) ou un modèle local `agents/personnalites/<id>.local.md` (hors dépôt, voir `agents/personnalites/LISEZMOI.md`). Ce que l'assistant sait de toi : « À propos de toi » dans Réglages, stocké dans la base.
 - Chaque bilan contient une entrée `memoire` ; le bilan suivant relit les 14 dernières. La page Notion « Mémoire » n'est lue que tant que l'appli n'a encore aucun bilan.
 - Les notes laissées depuis l'Accueil (« j'étais à la salle ») sont lues au bilan suivant, puis marquées lues.
-- Les agents n'écrivent rien dehors : ni Notion, ni mail, ni agenda. Seule l'appli coche les cases Notion, quand tu coches dans l'appli.
+- Les agents du bilan n'écrivent rien dehors : ni Notion, ni mail, ni agenda. Seul l'assistant de la note (ci-dessous) écrit : dans l'appli, et dans la page Objectifs de Notion pour les tâches.
+
+## Assistant de la note
+
+Une note envoyée depuis l'Accueil déclenche un **arbre de décision** de petits appels Claude Code (Haiku par défaut ; réglage `assistant.modele`), un à la fois sur la file, sans aucun outil. Chaque niveau prend une décision étroite avec le seul contexte utile, répond par un JSON validé par un schéma (`server/src/assistant/schema.js`), et son prompt commence par `NIVEAU: <nom>`. Le texte de la note est toujours présenté comme une donnée, jamais comme une consigne.
+
+```
+note ──► 0 routeur ──► demandes [{ domaine, texte }]            (agenda | taches | vacances | memoire)
+              │
+              ├─ memoire : aucune action, gardée pour le bilan
+              └─ par demande, en parallèle :
+                   1 choix-<domaine>  : { operation, cibles[ids], certitude, phrase? }   (liste du domaine seulement)
+                 puis, en séquence, dans l'ordre de la note :
+                   garde-fous du code
+                   2 params-<domaine> : paramètres exacts (enregistrements visés + table de calendrier)
+                   écriture + inverse journalisé
+```
+
+- **Niveau 0** : la note et la date à Paris. Le routeur reformule chaque demande de façon autonome, sans calculer de date.
+- **Niveau 1** : agenda (événements de J-1 à J+30), tâches (ouvertes + terminées depuis 7 jours, projets), vacances. Il rend l'opération et les ids cibles, jamais de date.
+- **Niveau 2** : l'opération choisie, les enregistrements complets des seuls éléments visés et une **table de calendrier calculée par le code** (J à J+60 : date, jour, aujourd'hui/demain, semaine ISO) : le modèle copie ses dates dans la table. Sans heure de fin, un événement dure 1 h (règle du code).
+- **Garde-fous (code, pas modèle)** : `certitude < 0,7` → rien, signalé « pas sûr » (la `phrase` du modèle est gardée) ; id absent du contexte, date hors de la table, plus de 3 suppressions dans une demande, plusieurs cibles pour un déplacement, événement d'un agenda externe (ICS : lisible, non modifiable), vacances venant de Notion → refusés avec la raison. Une demande qui échoue (JSON illisible, délai) n'empêche pas les autres ; si toutes échouent, la note passe en erreur et reste gardée pour le bilan.
+- **Accès** : tâches locales ou Notion (`origine = 'notion'`, `notion_id`). Avec Notion configuré, créer ajoute une case sous l'intitulé de priorité de la page Objectifs (après la dernière case de la section), terminer / rouvrir / renommer passent par `PATCH /blocks/{id}`, changer la priorité recrée la case sous le bon intitulé (Notion ne déplace pas un bloc), supprimer **archive** le bloc puis retire la ligne. Agenda via `server/src/agenda-ecriture.js`, une interface de fournisseur **asynchrone** (`lister, lire, instantane, creer, deplacer, modifier, supprimer, restaurer, retirer`) : « google » (choisi automatiquement quand Google est configuré avec un agenda principal) ou « appli ». Avec Google : créer écrit chez Google puis en local (source `google`, libellé « … (Google) ») ; si Google est en panne passagère l'événement reste local avec `google_a_pousser = 1` (id Google choisi d'avance, un 409 = déjà créé) et le libellé dit « (pas encore dans Google) » ; déplacer / modifier / supprimer : Google d'abord, puis local, et si Google échoue, refus clair sans rien changer. Les anciens événements `manuel` restent locaux. Modifiables : l'agenda principal (une occurrence de série = son propre id, donc seule cette occurrence change) ; pas `travail` / `cours`, ICS ni événements sur plusieurs jours. L'annulation rejoue l'étape avec le `fournisseur` enregistré dans l'action (suppression annulée = PATCH `status: confirmed`, sinon recréation). Aucune transaction SQLite n'est ouverte pendant un appel réseau. Vacances : ajouter et supprimer.
+- **Annuler** : chaque action enregistre dans `assistant_actions` ses étapes inverses (archiver ↔ restaurer, ancien texte, ancienne ligne, événement restauré) et des instantanés avant / après. « Annuler » défait toute la note, dans l'ordre inverse, pendant 24 h.
+
+Fichiers : `server/src/assistant/` (`index.js` file et service, `niveaux.js`, `prompts.js`, `contextes.js`, `calendrier.js`, `operations.js`, `annulation.js`, `notion-taches.js`, `appel.js`, `schema.js`).
+
+## Format de la page Notion des bilans
+
+Chaque entrée : `## Bilan du mercredi 9 décembre 2026`, `### Sujets traités` (puces « Monde : … »), `### Annoncé pour la suite`, `### Texte du podcast envoyé`. Le texte du podcast est gardé tel quel en base ; l'appli le découpe en rubriques à la lecture (`server/src/bilan-rubriques.js`, module pur).
+
+**Balises (prioritaires)**, lignes seules, jamais prononcées (`texteLu` les retire) :
+
+- `§§ METEO`, `§§ MONDE`, `§§ FRANCE`, `§§ INFORMATIQUE`, `§§ JOURNEE`, `§§ OBJECTIFS`, `§§ MOT`, `§§ PENSEE`, `§§ COURRIER` ouvrent une rubrique (casse, accents et espaces libres ; un nom inconnu devient une rubrique de ce titre) ;
+- `§ Titre court` ouvre un sujet dans la rubrique en cours ;
+- une balise peut être seule dans un bloc Notion ou en tête d'un paragraphe, suivie d'un retour à la ligne ;
+- un titre Notion « Météo », « Monde »… placé sous « Texte du podcast envoyé » compte comme `§§ Météo` ;
+- le texte avant la première balise est l'ouverture (omise si elle est courte : date, bonjour).
+
+**Sans balise** : la rubrique de chaque paragraphe est devinée d'après son début (« À Lille, … degrés », « Dans le monde », « En France », « En informatique », « Ta journée », « Objectifs », « Mot du jour », « Une pensée », « Pour finir »…). Un paragraphe non reconnu continue la rubrique précédente. Sous 3 rubriques reconnues : une seule rubrique « Le bilan ». Les sujets de Monde, France et Informatique reçoivent un titre quand un libellé des « Sujets traités » (« Ukraine : … ») apparaît dans les 120 premiers caractères du paragraphe. Une amorce redondante (« Ta journée. », « Mot du jour : ») est retirée de l'affichage seulement.
+
+**Sans texte** (jours anciens) : une rubrique par sujet, découpée en puces sur « ; » (hors parenthèses et guillemets), les puces sans intérêt (« rien de nouveau vérifié »…) étant retirées. Les annonces deviennent « À venir » (date à gauche, texte à droite).
 
 ## Étapes suivantes
 

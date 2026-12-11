@@ -207,6 +207,17 @@ async function init() {
   await verifierInstallation();
   router();
   rafraichirPastille();
-  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && window.isSecureContext) {
+    // Un nouveau service worker prend la main : on recharge une seule fois pour avoir le code à jour.
+    // Pas de rechargement à la toute première installation (aucun contrôleur auparavant).
+    const avaitControleur = !!navigator.serviceWorker.controller;
+    let rechargee = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!avaitControleur || rechargee) return;
+      rechargee = true;
+      location.reload();
+    });
+    navigator.serviceWorker.register('sw.js').then((reg) => reg.update()).catch(() => {});
+  }
 }
 init();
