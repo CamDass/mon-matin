@@ -315,3 +315,75 @@ test('fichier audio : position, durée et vitesse via currentTime / playbackRate
   assert.equal(audio.currentTime, 0);
   assert.ok(vus.length > 3);
 });
+
+test('fichier audio : preservesPitch, vitesse remise au démarrage, écran verrouillé (mediaSession)', () => {
+  const audio = fauxAudio();
+  const appels = [];
+  const gestionnaires = {};
+  const session = {
+    metadonnees: (cle) => appels.push(['meta', cle]),
+    actions: (g) => Object.assign(gestionnaires, g),
+    etat: (e) => appels.push(['etat', e]),
+    position: (p) => appels.push(['pos', p.duree, p.vitesse, p.position]),
+  };
+  const { l } = monter({ creerAudio: () => audio, session });
+  l.charger({ cle: '2026-12-11', texte: 'x', audioUrl: '/audio/2026-12-11.mp3' });
+  l.reglerVitesse(1.5);
+  l.ecouter();
+  assert.equal(audio.preservesPitch, true);
+  assert.equal(audio.playbackRate, 1.5);
+  assert.deepEqual(appels[0], ['meta', '2026-12-11']);
+  assert.deepEqual(Object.keys(gestionnaires).sort(), ['pause', 'play', 'seekbackward', 'seekforward', 'seekto', 'stop']);
+  audio.duration = 90;
+  audio.emit('loadedmetadata');
+  assert.deepEqual(appels.at(-1), ['pos', 90, 1.5, 0]);
+  gestionnaires.seekto({ seekTime: 45 });
+  assert.equal(audio.currentTime, 45);
+  gestionnaires.seekbackward({});
+  assert.equal(audio.currentTime, 45 - 10);
+  gestionnaires.pause();
+  assert.equal(l.etat, 'pause');
+  assert.ok(appels.some((a) => a[0] === 'etat' && a[1] === 'paused'));
+  gestionnaires.play();
+  assert.equal(l.etat, 'lecture');
+});
+
+test('fichier audio : erreur de lecture → voix du téléphone avec un avertissement', () => {
+  const audio = fauxAudio();
+  audio.removeAttribute = (k) => { delete audio.attrs[k]; };
+  const { l, synth, avertissements } = monter({ creerAudio: () => audio });
+  l.charger({ cle: '2026-12-11', texte: TEXTE, audioUrl: '/audio/2026-12-11.mp3' });
+  l.ecouter();
+  assert.equal(l.etat, 'lecture');
+  audio.emit('error');
+  assert.equal(avertissements.length, 1);
+  assert.match(avertissements[0], /voix du téléphone/);
+  assert.equal(synth.dits.length, 1, 'la voix prend le relais');
+  assert.equal(l.etat, 'lecture');
+  audio.emit('pause'); // événement tardif du fichier : ignoré
+  assert.equal(l.etat, 'lecture');
+  l.pause();
+  assert.equal(l.etat, 'pause');
+});
+
+test('fichier audio prêt pendant une lecture à la voix : pas d\'interruption, le fichier sert à la suivante', () => {
+  const audio = fauxAudio();
+  const { l, synth } = monter({ creerAudio: () => audio });
+  l.ecouter(); // voix du téléphone (pas encore de fichier)
+  assert.equal(l.etat, 'lecture');
+  const annulations = synth.nbCancel;
+  l.charger({ cle: '2026-12-11', texte: TEXTE, audioUrl: '/audio/2026-12-11.mp3' });
+  assert.equal(l.etat, 'lecture', 'lecture en cours non interrompue');
+  assert.equal(synth.nbCancel, annulations);
+  assert.equal(audio.getAttribute('src'), null);
+  l.arreter();
+  l.ecouter();
+  assert.equal(audio.getAttribute('src'), '/audio/2026-12-11.mp3', 'la lecture suivante utilise le fichier');
+  assert.equal(l.etat, 'lecture');
+
+  // À l'arrêt, la bascule est immédiate.
+  const b = monter({ creerAudio: () => fauxAudio() });
+  b.l.charger({ cle: '2026-12-11', texte: TEXTE, audioUrl: '/audio/x.mp3' });
+  b.l.ecouter();
+  assert.equal(b.synth.dits.length, 0);
+});

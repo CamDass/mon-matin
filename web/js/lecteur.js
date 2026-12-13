@@ -11,7 +11,9 @@ const CLE_CPS = 'monmatin-podcast-cps';
 /**
  * deps : synthese() → speechSynthesis | null ; creerEnonce(texte) → utterance ; creerAudio() → <audio> ;
  * stockage { lire(cle), ecrire(cle, valeur) } ; avertir(message) ; maintenant() ; delai(f, ms) / annulerDelai(id) ;
- * repeter(f, ms) / arreterRepetition(id).
+ * repeter(f, ms) / arreterRepetition(id) ;
+ * session (facultatif, écran verrouillé) : { metadonnees(cle), actions({ play, pause, stop, seekto, seekbackward, seekforward }),
+ * etat('playing'|'paused'|'none'), position({ duree, vitesse, position }) } (voir ui.js, navigator.mediaSession).
  */
 export function creerLecteur(deps = {}) {
   const synthese = deps.synthese || (() => null);
@@ -19,6 +21,8 @@ export function creerLecteur(deps = {}) {
   const creerAudio = deps.creerAudio;
   const stockage = deps.stockage || { lire: () => null, ecrire() {} };
   const avertir = deps.avertir || (() => {});
+  const session = deps.session || null;
+  const surSession = (f) => { try { f(session); } catch { /* API absente ou refusée */ } };
   const maintenant = deps.maintenant || (() => Date.now());
   const delai = deps.delai || ((f, ms) => setTimeout(f, ms));
   const annulerDelai = deps.annulerDelai || ((id) => clearTimeout(id));
@@ -27,7 +31,7 @@ export function creerLecteur(deps = {}) {
   const lire = (cle) => { try { return stockage.lire(cle); } catch { return null; } };
   const ecrire = (cle, v) => { try { stockage.ecrire(cle, v); } catch { /* stockage indisponible */ } };
 
-  let source = null; // { cle, texte, audioUrl }
+  let source = null; // { cle, texte, audioUrl, audioEchec?, audioEnAttente? } : audioEnAttente = fichier prêt pendant une lecture à la voix
   let audio = null;
   let etat = 'arret'; // 'arret' | 'lecture' | 'pause'
   let vitesse = normaliserVitesse(lire(CLE_VITESSE));
@@ -52,7 +56,7 @@ export function creerLecteur(deps = {}) {
   const abonnes = new Set();
   const abonnesProgres = new Set();
 
-  const modeAudio = () => !!source?.audioUrl;
+  const modeAudio = () => !!source?.audioUrl && !source.audioEchec;
 
   function morceaux() {
     const t = String(source?.texte ?? '');
@@ -117,6 +121,8 @@ export function creerLecteur(deps = {}) {
   }
   function definir(e) {
     etat = e;
+    if (e === 'arret') appliquerEnAttente(); // le fichier audio arrivé pendant une lecture à la voix sert dès la lecture suivante
+    if (modeAudio()) surSession((s) => s.etat(e === 'lecture' ? 'playing' : e === 'pause' ? 'paused' : 'none'));
     for (const f of abonnes) f(etat, source?.cle);
     majMinuteur();
     notifier();
@@ -232,14 +238,66 @@ export function creerLecteur(deps = {}) {
   }
 
   // ---------------------------------------------------------------- fichier audio
+  function appliquerEnAttente() {
+    if (!source || source.audioEnAttente === undefined) return;
+    source.audioUrl = source.audioEnAttente;
+    source.audioEnAttente = undefined;
+    source.audioEchec = false;
+  }
+
+  function majSession() {
+    if (!modeAudio() || !audio || !Number.isFinite(audio.duration) || !(audio.duration > 0)) return;
+    surSession((s) => s.position({ duree: audio.duration, vitesse, position: Math.min(audio.currentTime || 0, audio.duration) }));
+  }
+
+  // Lecture du fichier impossible (réseau, format) : on bascule sur la voix du téléphone, à peu près au même endroit.
+  function surErreurAudio(voulue = false) {
+    if (!source?.audioUrl || source.audioEchec) return;
+    const reprise = audio && Number.isFinite(audio.currentTime) ? audio.currentTime / vitesse : 0;
+    const enLecture = voulue || etat === 'lecture';
+    source.audioEchec = true;
+    try {
+      audio?.pause();
+      audio?.removeAttribute('src');
+      audio?.load?.();
+    } catch { /* élément déjà vide */ }
+    surSession((s) => s.etat('none'));
+    avertir('Le fichier audio ne se lit pas : lecture avec la voix du téléphone.');
+    const m = morceaux();
+    if (enLecture && synthese() && m.length) {
+      const p = reprise > 1 ? secondesVersPosition(ech(), m, reprise) : { i: 0, offset: 0 };
+      cible = p;
+      demarrer(p.i, p.offset);
+    } else {
+      cible = { i: 0, offset: 0 };
+      if (etat !== 'arret') definir('arret');
+      else notifier();
+    }
+  }
+
   function elementAudio() {
     if (!audio) {
       audio = creerAudio();
       audio.playbackRate = vitesse;
       audio.defaultPlaybackRate = vitesse;
-      audio.addEventListener('play', () => definir('lecture'));
-      audio.addEventListener('pause', () => etat !== 'arret' && !audio.ended && definir('pause'));
+      try { audio.preservesPitch = true; audio.webkitPreservesPitch = true; } catch { /* propriété absente */ }
+      audio.addEventListener('play', () => {
+        if (!modeAudio()) return;
+        audio.playbackRate = vitesse; // iOS remet parfois la vitesse à 1 au démarrage
+        definir('lecture');
+      });
+      audio.addEventListener('pause', () => modeAudio() && etat !== 'arret' && !audio.ended && definir('pause'));
+      audio.addEventListener('error', () => surErreurAudio());
+      surSession((s) => s.actions({
+        play: () => ecouter(),
+        pause: () => pause(),
+        stop: () => arreter(),
+        seekto: (d) => { if (Number.isFinite(d?.seekTime)) allerA(d.seekTime / vitesse); },
+        seekbackward: (d) => allerA(Math.max(0, position() - (d?.seekOffset || 10) / vitesse)),
+        seekforward: (d) => allerA(Math.min(duree(), position() + (d?.seekOffset || 10) / vitesse)),
+      }));
       audio.addEventListener('ended', () => {
+        if (!modeAudio()) return;
         notifier();
         try { audio.currentTime = 0; } catch { /* pas de position */ }
         definir('arret');
@@ -247,8 +305,15 @@ export function creerLecteur(deps = {}) {
       audio.addEventListener('loadedmetadata', () => {
         audio.playbackRate = vitesse;
         notifier();
+        majSession();
       });
-      for (const nom of ['timeupdate', 'durationchange', 'seeked', 'ratechange']) audio.addEventListener(nom, notifier);
+      for (const nom of ['timeupdate', 'durationchange', 'seeked', 'ratechange']) {
+        audio.addEventListener(nom, () => {
+          if (!modeAudio()) return;
+          notifier();
+          majSession();
+        });
+      }
     }
     if (source?.audioUrl && audio.getAttribute('src') !== source.audioUrl) audio.setAttribute('src', source.audioUrl);
     return audio;
@@ -265,10 +330,17 @@ export function creerLecteur(deps = {}) {
     annulerParole();
     if (etat !== 'arret') definir('arret');
     else notifier();
+    appliquerEnAttente();
   }
   function charger(s) {
     if (source && source.cle === s.cle && source.audioUrl === s.audioUrl) {
       source.texte = s.texte;
+      return;
+    }
+    if (source && source.cle === s.cle && etat !== 'arret') {
+      // Le fichier audio vient d'être prêt (ou a changé) pendant une lecture : on ne l'interrompt pas, le fichier servira à la suivante.
+      source.texte = s.texte;
+      source.audioEnAttente = s.audioUrl ?? null;
       return;
     }
     arreter();
@@ -283,7 +355,13 @@ export function creerLecteur(deps = {}) {
     if (modeAudio()) {
       const a = elementAudio();
       a.playbackRate = vitesse;
-      Promise.resolve(a.play()).catch(() => avertir('Lecture du fichier audio impossible.'));
+      surSession((s) => s.metadonnees(source.cle));
+      // play() est appelé tout de suite : sur iOS il doit partir du geste de l'utilisateur.
+      Promise.resolve(a.play()).catch((e) => {
+        if (e?.name === 'AbortError') return; // interrompu par une pause ou un changement de source
+        if (e?.name === 'NotAllowedError') return avertir('Lecture refusée par le navigateur : touche « Écouter » de nouveau.');
+        surErreurAudio(true);
+      });
       return;
     }
     if (!synthese()) return avertir("La lecture à voix haute n'est pas disponible sur cet appareil.");

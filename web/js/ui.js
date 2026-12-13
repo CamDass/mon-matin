@@ -294,7 +294,25 @@ function voixFr() {
   const voix = speechSynthesis.getVoices().filter((v) => v.lang?.toLowerCase().startsWith('fr'));
   return voix.find((v) => /fr-FR/i.test(v.lang) && /premium|enhanced|amélioré/i.test(v.name)) || voix.find((v) => /fr-FR/i.test(v.lang)) || voix[0];
 }
+// Écran verrouillé et centre de contrôle (iOS, Android) : titre, play / pause / déplacement, position.
+const sessionMedia = 'mediaSession' in navigator ? {
+  metadonnees(cle) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: `Bilan du ${dateLocale(cle, { day: 'numeric', month: 'long' })}`, artist: 'Mon matin' });
+  },
+  actions(gestionnaires) {
+    for (const [nom, f] of Object.entries(gestionnaires)) {
+      try { navigator.mediaSession.setActionHandler(nom, f); } catch { /* action non gérée par ce navigateur */ }
+    }
+  },
+  etat(e) {
+    navigator.mediaSession.playbackState = e;
+  },
+  position({ duree, vitesse, position }) {
+    navigator.mediaSession.setPositionState({ duration: duree, playbackRate: vitesse, position });
+  },
+} : null;
 export const lecteur = creerLecteur({
+  session: sessionMedia,
   synthese: () => ('speechSynthesis' in window ? speechSynthesis : null),
   creerEnonce(texte) {
     const u = new SpeechSynthesisUtterance(texte);
@@ -303,7 +321,8 @@ export const lecteur = creerLecteur({
     if (v) u.voice = v;
     return u;
   },
-  creerAudio: () => h('audio', { preload: 'none' }),
+  // « playsinline » : sans lui, iOS peut ouvrir le lecteur plein écran. L'élément reste hors de la page (caché).
+  creerAudio: () => h('audio', { preload: 'none', playsinline: true, 'webkit-playsinline': true }),
   stockage: {
     lire: (cle) => localStorage.getItem(cle),
     ecrire: (cle, valeur) => localStorage.setItem(cle, valeur),

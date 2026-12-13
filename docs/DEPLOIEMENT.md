@@ -116,6 +116,17 @@ git clone https://github.com/<toi>/mon-matin.git /opt/mon-matin && bash /opt/mon
 
 Le script installe Docker, lance Voice Studio et affiche `MONMATIN_VOIX_URL` et `MONMATIN_VOIX_CLE` à recopier dans `/etc/mon-matin/env` du conteneur mon-matin. **Licence du modèle** : non commerciale, à lire et accepter toi-même (le script affiche comment). Le réglage de la voix est dans `voix/preset.json` (dépôt) ; sans ce fichier, pas d'audio et l'appli lit le bilan avec la voix du téléphone. Contrôle qualité : chaque morceau est retranscrit et régénéré s'il est mal prononcé.
 
+### Voix Azure (recommandée)
+
+Le serveur fabrique le mp3 du podcast avec Azure AI Speech (ressource « Speech », palier gratuit : 500 000 caractères neuraux par mois ; les voix HD peuvent être facturées). Dans `/etc/mon-matin/env` :
+
+```
+SPEECH_KEY=<clé de la ressource Speech>
+SPEECH_REGION=westeurope
+```
+
+puis `systemctl restart mon-matin`. Facultatif : `MONMATIN_AZURE_VOIX` (défaut `fr-FR-Vivienne:DragonHDLatestNeural`), `MONMATIN_AZURE_VOIX_REPLI` (`fr-FR-DeniseNeural`), `MONMATIN_AZURE_MAX_CARACTERES` (6000). La clé ne se saisit jamais dans l'appli. En local, mets-la dans `.env` à la racine du projet (ignoré par Git, chargé au démarrage sans écraser l'environnement). Essai sans bilan : `npm run essai:voix` (écrit `essai-voix.mp3` dans le dossier des données). Réglages → « Voix du podcast » montre l'état, les caractères du mois, la dernière erreur et le bouton « Régénérer l'audio du jour ». Un mp3 Azure passe avant un ancien fichier Voice Studio de la même date.
+
 ## 8. Notion
 
 L'appli lit trois pages : **Objectifs** (cases à cocher = tâches, synchronisées dans les deux sens), **Emploi du temps** (planning de travail, lecture seule) et **Mémoire de l'assistant** (lue seulement avant le premier bilan). Elle les retrouve par leur adresse, pas par leur nom.
@@ -163,7 +174,8 @@ Toutes les variables sont décrites dans `deploy/env.example`. Les principales :
 | `MONMATIN_NOTION_*` | jeton d'intégration et pages Objectifs, Emploi du temps, Mémoire |
 | `CLAUDE_CODE_OAUTH_TOKEN` | jeton de ton abonnement Claude (`claude setup-token` sur ton PC) |
 | `MONMATIN_VILLE`, `MONMATIN_METEO_LAT/LON` | météo du bilan |
-| `MONMATIN_VOIX_URL`, `MONMATIN_VOIX_CLE` | Voice Studio |
+| `MONMATIN_VOIX_URL`, `MONMATIN_VOIX_CLE` | Voice Studio (ancienne voix) |
+| `SPEECH_KEY`, `SPEECH_REGION` | voix Azure AI Speech du podcast (région par défaut `westeurope`) |
 
 Après modification : `systemctl restart mon-matin` (le bilan relit le fichier à chaque lancement). Ce que l'assistant sait de toi : Réglages → « À propos de toi ». Un modèle de personnalité personnel : `agents/personnalites/<id>.local.md` dans `/opt/mon-matin` (voir `agents/personnalites/LISEZMOI.md`).
 

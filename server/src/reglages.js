@@ -263,7 +263,7 @@ export function creerReglages(db, config) {
     secrets() {
       const n = api.notion();
       const c = api.claude();
-      return [api.jetonAgents(), n.jeton, c.jeton, c.cle, api.google()?.private_key].filter((s) => s && s.length >= 8);
+      return [api.jetonAgents(), n.jeton, c.jeton, c.cle, api.google()?.private_key, config.azure?.cle].filter((s) => s && s.length >= 8);
     },
   };
   api.jetonAgents(); // génère le jeton dès l'ouverture si besoin

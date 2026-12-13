@@ -357,6 +357,48 @@ export async function afficher(ctx) {
   }
 
   // ------------------------------------------------ Météo
+  // ------------------------------------------------ Voix du podcast (Azure AI Speech)
+  function sectionVoix() {
+    const zone = h('div');
+    const msg = messages();
+    const nb = (n) => Number(n || 0).toLocaleString('fr-FR');
+    const dateHeure = (iso) => `${quand(isoDate(new Date(iso)))} à ${heureDe(iso)}`;
+    function rendre(v) {
+      if (!v?.configuree) {
+        remplir(zone,
+          h('p', {}, h('strong', {}, 'Non configurée.')),
+          h('p', { class: 'meta' }, 'Le podcast est alors lu par la voix du téléphone. Pour une voix Azure, la clé (SPEECH_KEY) et la région (SPEECH_REGION) se règlent dans l’environnement du serveur (/etc/mon-matin/env), jamais ici.'));
+        return;
+      }
+      remplir(zone,
+        h('p', {}, h('strong', {}, 'Configurée'), ` · région ${v.region}`),
+        h('p', { class: 'meta' }, v.derniere
+          ? `Dernier audio : ${v.derniere.voix} (bilan du ${v.derniere.date}, ${nb(v.derniere.caracteres)} caractères).`
+          : `Aucun audio fabriqué pour l’instant. Voix prévue : ${v.voix_configuree}.`),
+        h('p', { class: 'meta' }, `Ce mois-ci : ${nb(v.mois?.caracteres)} caractères sur ${nb(v.mois?.gratuits)} gratuits en voix neurales ; les voix HD peuvent être facturées.`),
+        v.derniere_erreur ? h('p', { class: 'meta erreur' }, `Dernière erreur (${dateHeure(v.derniere_erreur.le)}) : ${v.derniere_erreur.message}`) : null,
+        v.en_cours ? h('p', { class: 'meta' }, 'Génération en cours…') : null);
+    }
+    rendre(regl.voix);
+    const bouton = h('button', {
+      type: 'button', class: 'secondaire',
+      onclick: () => occupe(bouton, async () => {
+        msg.vider();
+        try {
+          const avant = regl.voix?.derniere?.genere_le;
+          regl.voix = await api.post('/reglages/voix/regenerer', {});
+          rendre(regl.voix);
+          if (regl.voix.derniere?.genere_le && regl.voix.derniere.genere_le !== avant) msg.ok('Audio du jour régénéré.');
+          else msg.erreur(regl.voix.derniere_erreur?.message || 'L’audio n’a pas pu être régénéré.');
+        } catch (e) {
+          msg.erreur(e.message);
+        }
+      }),
+    }, 'Régénérer l’audio du jour');
+    bouton.disabled = !regl.voix?.configuree;
+    return section('Voix du podcast', zone, msg.el, h('div', { class: 'ins-actions' }, bouton));
+  }
+
   function sectionMeteo() {
     const ville = champTexte({ libelle: 'Ville', valeur: regl.meteo?.ville || '', placeholder: 'Par exemple : Lyon', maxlength: 80, autocomplete: 'address-level2' });
     const msg = messages();
@@ -607,7 +649,7 @@ export async function afficher(ctx) {
   groupeAppli = h('div', { class: 'ins-groupe' }, sectionAssistant(), sectionAPropos(), sectionMeteo(), sectionTgtg());
   groupeAppli.hidden = regl.bilan?.source === 'notion';
   remplir(ctx.racine, h('div', { class: 'ins-reglages' },
-    sectionNotion(), sectionClaude(), sectionBilan(), groupeAppli, sectionGoogle(), sectionMaj()));
+    sectionNotion(), sectionClaude(), sectionBilan(), sectionVoix(), groupeAppli, sectionGoogle(), sectionMaj()));
   ctx.titre('Réglages');
 
   return {

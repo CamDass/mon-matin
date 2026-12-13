@@ -255,9 +255,19 @@ export async function afficher(ctx) {
 
   // ------------------------------------------------ Lecteur
   const texte = b.podcast?.texte || '';
-  const audioUrl = b.podcast?.audio_url || null;
+  let audioUrl = b.podcast?.audio_url || null;
+  let audioEtat = audioUrl ? null : b.podcast?.audio_etat || null; // 'en_preparation' | 'echec' | null
   const nbMots = b.podcast?.mots || texte.split(/\s+/).filter(Boolean).length;
   const zoneBoutons = h('div', { class: 'lecteur' });
+  // Mention de la source : fichier audio (voix du bilan), en préparation (voix du téléphone en attendant), ou voix du téléphone.
+  const mention = h('p', { class: 'meta', 'aria-live': 'polite' });
+  const majMention = () => {
+    mention.textContent = audioUrl ? 'Lu avec la voix du bilan (fichier audio).'
+      : audioEtat === 'en_preparation' ? 'Audio en préparation… En attendant, la voix française de ton téléphone peut lire le texte.'
+        : audioEtat === 'echec' ? 'L’audio n’a pas pu être préparé : lu par la voix française de ton téléphone.'
+          : 'Lu par la voix française de ton téléphone.';
+  };
+  majMention();
   const charger = () => lecteur.charger({ cle: b.date, texte, audioUrl });
   function majBoutons() {
     if (!audioUrl && !texte) return;
@@ -342,6 +352,31 @@ export async function afficher(ctx) {
   majBoutons();
   rafraichir();
   nettoyages.push(lecteur.abonnerProgres(rafraichir));
+  // Audio en préparation : on relit le bilan toutes les 15 s ; dès que le fichier existe, le lecteur bascule
+  // (sans interrompre une lecture en cours : il sert à la suivante).
+  if (audioEtat === 'en_preparation') {
+    const debutAttente = Date.now();
+    const sonde = setInterval(async () => {
+      if (document.hidden) return;
+      if (Date.now() - debutAttente > 20 * 60 * 1000) return clearInterval(sonde);
+      try {
+        const x = await api.get(`/bilans/${encodeURIComponent(b.date)}`);
+        if (x.podcast?.audio_url) {
+          clearInterval(sonde);
+          audioUrl = x.podcast.audio_url;
+          audioEtat = null;
+          if (lecteur.cle === b.date) charger();
+        } else if (x.podcast?.audio_etat !== 'en_preparation') {
+          clearInterval(sonde);
+          audioEtat = x.podcast?.audio_etat || null;
+        } else return;
+        majMention();
+        majBoutons();
+        rafraichir();
+      } catch { /* hors ligne : on réessaie */ }
+    }, 15000);
+    nettoyages.push(() => clearInterval(sonde));
+  }
   nettoyages.push(() => clearTimeout(finGlisse));
   nettoyages.push(lecteur.abonner((etat, cle) => {
     if (cle !== b.date) return;
@@ -397,7 +432,7 @@ export async function afficher(ctx) {
       ? h('article', { class: 'carte podcast' },
           h('div', { class: 'carte-tete' }, h('h3', {}, 'Podcast du matin'), h('span', { class: 'meta' }, `${nbMots} mots · ${Math.max(1, Math.round(nbMots / 150))} min`)),
           h('div', { class: 'lecteur-bloc' }, zoneBoutons, zoneBarre, zoneVitesse),
-          audioUrl ? null : h('p', { class: 'meta' }, 'Lu par la voix française de ton téléphone.'),
+          mention,
         )
       : h('article', { class: 'carte podcast' },
           h('div', { class: 'carte-tete' }, h('h3', {}, 'Podcast du matin')),

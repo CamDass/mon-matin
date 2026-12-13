@@ -70,6 +70,9 @@ export const FORMATS_AUDIO = ['m4a', 'mp3', 'opus', 'ogg', 'wav'];
 
 /** Fichier audio du podcast d'une date, s'il existe : « 2026-12-04.m4a ». */
 export function fichierAudio(dossierDonnees, date) {
+  // Un mp3 fabriqué par Azure (accompagné de son marqueur <date>.json) passe avant tout vieux fichier d'un autre format.
+  const dossier = path.join(dossierDonnees, 'audio');
+  if (fs.existsSync(path.join(dossier, `${date}.mp3`)) && fs.existsSync(path.join(dossier, `${date}.json`))) return `${date}.mp3`;
   for (const ext of FORMATS_AUDIO) {
     if (fs.existsSync(path.join(dossierDonnees, 'audio', `${date}.${ext}`))) return `${date}.${ext}`;
   }
@@ -77,7 +80,7 @@ export function fichierAudio(dossierDonnees, date) {
 }
 
 /** Bilan complet renvoyé à l'appli : contenu + lu_le, et podcast.audio_url si le fichier audio existe. */
-export function bilanSortie(ligne, dossierDonnees) {
+export function bilanSortie(ligne, dossierDonnees, { etatAudio = null } = {}) {
   let bilan;
   try {
     bilan = JSON.parse(ligne.contenu);
@@ -87,6 +90,10 @@ export function bilanSortie(ligne, dossierDonnees) {
   const audio = fichierAudio(dossierDonnees, ligne.date);
   if (audio) {
     bilan.podcast = { ...(bilan.podcast ?? {}), audio_url: `/audio/${audio}` };
+  } else if (etatAudio && bilan.podcast?.texte) {
+    // 'en_preparation' | 'echec' | null : l'appli affiche « Audio en préparation… » et garde la voix du téléphone.
+    const etat = etatAudio(bilan, ligne.date);
+    if (etat) bilan.podcast = { ...bilan.podcast, audio_etat: etat };
   }
   const lecture = lectureNotion(bilan);
   if (lecture) {

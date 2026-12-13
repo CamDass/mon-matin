@@ -357,6 +357,7 @@ export function creerSynchroBilans({ db, config, reglages, app }) {
         db, dossierDonnees: config.dossierDonnees, entrees: analyse.entrees, modifieLe: page.modifie, maintenant,
         nettoyerDemos: !e.demo_nettoye,
       });
+      app.audio?.demander(maintenant).catch(() => {}); // audio du podcast (si SPEECH_KEY), sans attendre
       const pagePublique = { id: page.id, titre: page.titre, url: page.url, auto: page.auto, autres: page.autres ?? 0 };
       if (!analyse.entrees.length) erreurs.push('Aucun bilan reconnu dans la page (titres « Bilan du … » attendus).');
       return fin(true, {

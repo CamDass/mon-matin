@@ -27,6 +27,7 @@ import { creerClaude } from './claude.js';
 import { creerBilan } from './bilan-quotidien.js';
 import { creerSynchroBilans } from './bilans-notion.js';
 import { creerAssistantNote } from './assistant/index.js';
+import { creerAudioPodcast } from './podcast-audio.js';
 
 export const EN_TETES_SECURITE = {
   'X-Content-Type-Options': 'nosniff',
@@ -208,6 +209,8 @@ export function creerApp(config) {
     let racine = config.dossierWeb;
     let chemin = url.pathname;
     if (chemin === '/audio' || chemin.startsWith('/audio/')) {
+      // Seuls les fichiers audio sont servis (pas les marqueurs .json ni usage.json).
+      if (!/\.(mp3|m4a|opus|ogg|wav)$/i.test(chemin)) return envoyerErreur(404, 'ressource introuvable');
       racine = path.join(config.dossierDonnees, 'audio');
       chemin = chemin.slice('/audio'.length);
     }
@@ -276,6 +279,8 @@ export function creerApp(config) {
   app.bilan = creerBilan({ db, config, reglages, serveur, detectionEnCours: () => app.bilanNotion?.detectionEnCours() ?? null });
   /** Bilans lus dans la page Notion (source « notion » des réglages du bilan). */
   app.bilanNotion = creerSynchroBilans({ db, config, reglages, app });
+  /** Audio du podcast fabriqué par Azure AI Speech (inactif sans SPEECH_KEY). */
+  app.audio = creerAudioPodcast({ db, config });
   app.assistantNote = creerAssistantNote({ db, config, reglages, claude: app.claude, app });
 
   /** Démarre l'écoute (port 0 = port libre, utile aux tests). */
@@ -292,6 +297,7 @@ export function creerApp(config) {
       app.relancerGoogle();
       app.bilanNotion.demarrer(); // d'abord : lance la détection de la source, que le planificateur attend
       app.bilan.demarrer();
+      app.audio.demander().catch(() => {}); // rattrape un audio manquant (redémarrage en cours de journée)
       resolve(serveur.address());
     });
   });
@@ -303,6 +309,7 @@ export function creerApp(config) {
     if (etat.minuterieGoogle) clearInterval(etat.minuterieGoogle);
     app.bilan.arreter();
     app.bilanNotion.arreter();
+    app.audio.arreter();
     const fermerBase = () => {
       try { db.close(); } catch { /* déjà fermée */ }
       resolve();

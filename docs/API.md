@@ -84,7 +84,9 @@ Le **bilan** est l'objet produit par l'agent de synthèse : format `agents/schem
 - `GET /api/bilans/dernier` et `GET /api/bilans/:date` → bilan complet + `lu_le` ; 404 si absent.
 - `POST /api/bilans/:date/lu` → `{ "lu_le": ISO }` (idempotent : garde la première lecture).
 - `POST /api/bilans/notion` → synchronise maintenant les bilans de la page Notion (source « notion » seulement, sinon 409) → `{ "ok": bool, "erreurs": [string], "nombre": n, "page": { id, titre, url, auto, autres }|null, "resume": { crees, remplaces, identiques, conserves, futures, demos_supprimes, nombre } }`. Une erreur Notion (`ok: false`) ne supprime rien. Voir « Bilans lus dans Notion » plus bas.
-- 🔑 `POST /api/bilans` (corps = bilan) → `{ "ok": true, "date", "validations_creees": n }`. Remplace le bilan de la même date. Crée une Validation par rappel `a_valider` du bilan (`id` du rappel, `non_notifie` = `!notification.envoyee`, `lie_a` → date détectée pour remplir date/heure/source) ; ne touche jamais une validation déjà répondue.
+- `podcast.audio_url` : `/audio/AAAA-MM-JJ.mp3` (ou autre format) quand un fichier existe. `podcast.audio_etat` (sans fichier, seulement si `SPEECH_KEY` est défini, pour aujourd'hui et hier) : `"en_preparation"` (génération Azure à venir ou en cours) ou `"echec"` (2 échecs pour ce texte). Voir « Voix du podcast ».
+- `GET /audio/<fichier>` : mp3, m4a, opus, ogg, wav seulement (le marqueur `.json` et `usage.json` ne sont pas servis) ; requêtes `Range` → 206 (Safari l'exige), `Cache-Control: no-cache` + ETag (un audio régénéré garde son nom).
+- 🔑 `POST /api/bilans` (corps = bilan) → `{ "ok": true, "date", "validations_creees": n }` ; lance en arrière-plan la fabrication de l'audio Azure si `SPEECH_KEY` est défini. Remplace le bilan de la même date. Crée une Validation par rappel `a_valider` du bilan (`id` du rappel, `non_notifie` = `!notification.envoyee`, `lie_a` → date détectée pour remplir date/heure/source) ; ne touche jamais une validation déjà répondue.
 
 ### Projets, tâches, idées
 - `GET /api/projets[?statut=en_cours]` → `Projet[]` (non terminés d'abord, puis priorité, puis échéance).
@@ -139,6 +141,10 @@ Un arbre de petits appels Claude Code (modèle Haiku par défaut, réglage `assi
 - `PUT /api/reglages/bilan` `{ "actif"?, "heure"?, "modele"?, "source"?: "appli"|"notion", "page_bilans"?: adresse ou id de page Notion | null }` (400 si la page est illisible). Passer en source « notion », ou changer la page, lance tout de suite une récupération (la réponse contient son résultat dans `bilan.notion`).
 - `POST /api/bilan/lancer` : 409 en source « notion » (l'appli n'écrit pas de bilan) ; 409 aussi si un bilan tourne déjà. `GET /api/bilan/execution` : `prochain` vaut `null` en source « notion ».
 - Modèles : « Aube » (`agents/personnalite.md`, dans le dépôt) et ceux de `agents/personnalites/<id>.local.md` (ignorés par git, propres à la machine ; voir `agents/personnalites/LISEZMOI.md`). Fichiers relus à chaque appel ; modèle introuvable : retour à Aube.
+
+### Voix du podcast (Azure AI Speech)
+- `GET /api/reglages/voix` (aussi dans `GET /api/reglages`, clé `voix`) → `{ "configuree": bool, "region", "voix_configuree", "voix_repli", "plafond_caracteres", "en_cours": bool, "derniere": { "date", "voix", "caracteres", "genere_le" }|null, "mois": { "mois": "AAAA-MM", "caracteres", "gratuits": 500000 }, "derniere_erreur": { "le", "date", "message" }|null }`. Jamais la clé, pas même sa fin.
+- `POST /api/reglages/voix/regenerer` → même objet ; repart de zéro pour l'audio du jour (efface mp3, marqueur et compteur d'échecs, attend la fin de la génération). 503 sans `SPEECH_KEY`, 409 sans texte de podcast aujourd'hui. Un échec de génération n'est pas une erreur HTTP : voir `derniere_erreur`.
 
 ### Bilans lus dans Notion
 Réglage `bilan.source` : `appli` (défaut, l'appli rédige son bilan avec les agents) ou `notion` (elle affiche ceux qu'une tâche planifiée externe écrit dans la page Notion « Mémoire des N derniers bilans » ou « Bilans du matin »). En source `notion`, le planificateur de l'appli ne lance plus rien, `prochain` est `null`, et `POST /api/bilan/lancer` répond 409.

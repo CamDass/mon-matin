@@ -79,6 +79,7 @@ export function executer(bin, args, { env, cwd, delaiMs = DELAI_ETAT_MS, entree 
 export function envSansNotion(base = process.env) {
   const env = { ...base };
   for (const cle of Object.keys(env)) if (cle.startsWith('MONMATIN_NOTION_')) delete env[cle];
+  delete env.SPEECH_KEY; // clé de la voix Azure : réservée au serveur
   return env;
 }
 

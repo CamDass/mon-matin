@@ -2,9 +2,10 @@
 // Le fuseau est fixé avant tout calcul de date ; les modules sont chargés ensuite (import dynamique).
 process.env.TZ = 'Europe/Paris';
 
-const { lireConfig } = await import('./src/config.js');
+const { lireConfig, chargerEnvLocal } = await import('./src/config.js');
 const { creerApp } = await import('./src/app.js');
 
+chargerEnvLocal(); // .env local (ignoré par Git), sans écraser l'environnement déjà défini
 const config = lireConfig();
 const app = creerApp(config);
 

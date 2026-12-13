@@ -23,6 +23,7 @@ export function lireReglages(app) {
     bilan: { ...r.bilan(), notion: app.bilanNotion.etat() },
     meteo: r.meteo(),
     too_good_to_go: r.tooGoodToGo(),
+    voix: app.audio.etatPublic(),
   };
 }
 
@@ -66,6 +67,14 @@ export function enregistrer(r) {
   r.get('/api/reglages', ({ app }) => lireReglages(app));
 
   // ------------------------------------------------------------------ Google Agenda (compte de service)
+  // ------------------------------------------------------------------ Voix du podcast (Azure AI Speech)
+  r.get('/api/reglages/voix', ({ app }) => app.audio.etatPublic());
+
+  r.post('/api/reglages/voix/regenerer', async ({ app, maintenant }) => {
+    await app.audio.regenerer(maintenant());
+    return app.audio.etatPublic();
+  });
+
   r.get('/api/reglages/google', ({ app }) => etatGoogle(app));
 
   r.put('/api/reglages/google', async ({ app, corps, db }) => {

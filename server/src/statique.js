@@ -32,7 +32,8 @@ export const TYPES_MIME = {
   '.pdf': 'application/pdf',
 };
 
-const SANS_CACHE = new Set(['.html', '.js', '.mjs', '.css', '.webmanifest', '.json']);
+// Audio compris : un podcast régénéré garde le même nom, le navigateur doit revalider (ETag, 304) et non réutiliser une copie d'un jour.
+const SANS_CACHE = new Set(['.html', '.js', '.mjs', '.css', '.webmanifest', '.json', '.mp3', '.m4a', '.ogg', '.opus', '.wav']);
 
 /**
  * Résout un chemin d'URL (déjà sans query) sous `racine`. Renvoie null si le chemin est refusé

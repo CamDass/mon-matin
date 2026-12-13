@@ -19,8 +19,17 @@ Conteneur LXC « mon-matin » (Debian, Proxmox)
         1. preparer.mjs   appli + Notion + Open-Meteo + notes → travail/entrees/
         2. claude -p      agents (meteo-actu, objectifs, planning, mot-du-jour, synthese = l'assistant)
         3. publier.mjs    POST /api/bilans (jeton), notes lues, validations traitées
-        4. voix.mjs ──────► Voice Studio (autre VM, processeur) → audio/AAAA-MM-JJ.m4a
+        4. voix.mjs ──────► Voice Studio (autre VM, processeur) → audio/AAAA-MM-JJ.m4a (ancien chemin ; voir « Voix du podcast »)
 ```
+
+### Voix du podcast (Azure AI Speech)
+
+Le téléphone lisait le podcast avec sa voix de synthèse (conflits avec Siri). Le serveur fabrique maintenant un mp3 avec Azure AI Speech et l'appli joue le fichier ; la voix du téléphone n'est plus qu'un dernier recours.
+
+- `server/src/azure-tts.js` : `genererAudio(texte, { cle, region, fetch, journal, maxCaracteres })` → `{ mp3, voix, caracteres, morceaux }`. Requête REST SSML (une seule balise `<voice>`, texte échappé), voix `fr-FR-Vivienne:DragonHDLatestNeural` puis repli `fr-FR-DeniseNeural`, morceaux ≤ 1 500 caractères (paragraphes, sinon phrases) concaténés, une seule voix par fichier (si la voix HD échoue après une nouvelle tentative, tout le texte est refait avec la voix de repli). 401/403/429/5xx/réseau/délai : une nouvelle tentative (1 s ou `Retry-After`, 10 s max), puis repli ; 400 : repli sans nouvelle tentative. Plafond `MONMATIN_AZURE_MAX_CARACTERES` (6 000) : coupe à la fin du dernier paragraphe qui tient. La clé n'apparaît jamais dans une erreur ni un journal.
+- `server/src/podcast-audio.js` (`app.audio`) : après chaque import Notion, dépôt de bilan (`POST /api/bilans`) et au démarrage, génère `audio/<date>.mp3` pour aujourd'hui et hier seulement, une génération à la fois, si `SPEECH_KEY` est défini. Écriture dans `.<date>.mp3.part` puis renommage. Marqueur `audio/<date>.json` `{ empreinte (sha1 du texte lu), voix, caracteres, genere_le }` : texte inchangé = aucun appel Azure ; texte changé = régénération ; 2 échecs pour la même empreinte = plus d'essai ce jour-là (compteur en base, remis à zéro par « Régénérer l'audio du jour »). Journal des caractères : `audio/usage.json` `{ "AAAA-MM": { caracteres, par_jour } }`, affiché dans Réglages (« Voix du podcast »).
+- **Priorité des fichiers** (`fichierAudio`) : un `<date>.mp3` accompagné de son marqueur `<date>.json` (donc fabriqué par Azure) passe avant tout autre fichier ; sans marqueur, ordre inchangé (m4a, mp3, opus, ogg, wav), donc un fichier Voice Studio reste prioritaire tant qu'Azure n'a rien fabriqué pour la date.
+- Appli : le lecteur partagé joue `podcast.audio_url` (élément `<audio playsinline>` caché, `playbackRate` + `preservesPitch`, `navigator.mediaSession` pour l'écran verrouillé). Pendant la préparation (`podcast.audio_etat = 'en_preparation'`) la page Bilan affiche « Audio en préparation… », propose la voix du téléphone et relit le bilan toutes les 15 s ; une lecture en cours n'est jamais interrompue, le fichier sert à la suivante. Si le fichier ne se lit pas, bascule sur la voix du téléphone avec un toast. Le service worker laisse passer `/audio/` (réseau seul, requêtes Range natives).
 
 ### Bilans lus dans Notion (source « notion »)
 

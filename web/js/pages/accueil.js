@@ -22,9 +22,13 @@ export async function afficher(ctx) {
 
   function prechargerBilan() {
     const b = d.bilan;
-    if (!b?.disponible || (bilanComplet && bilanComplet.date === b.date)) return chargementBilan;
+    // Audio encore en préparation : on relit le bilan à chaque rafraîchissement pour récupérer le fichier dès qu'il existe.
+    const audioAttendu = bilanComplet?.date === b?.date && !bilanComplet.podcast?.audio_url && bilanComplet.podcast?.audio_etat === 'en_preparation';
+    if (!b?.disponible || (bilanComplet && bilanComplet.date === b.date && !audioAttendu)) return chargementBilan;
     chargementBilan = api.get(`/bilans/${b.date}`).then((x) => {
       bilanComplet = x;
+      // Le fichier vient d'arriver : le lecteur bascule sans interrompre une lecture en cours.
+      if (lecteur.cle === x.date && x.podcast?.audio_url) lecteur.charger({ cle: x.date, texte: x.podcast.texte, audioUrl: x.podcast.audio_url });
       return x;
     }).catch(() => null);
     return chargementBilan;
@@ -315,6 +319,8 @@ export async function afficher(ctx) {
       h('h3', { class: 'acc-bilan-titre' }, lu ? 'Bilan du jour lu' : 'Ton bilan du jour est prêt'),
       b.accroche ? h('p', { class: 'acc-bilan-hook' }, b.accroche) : null,
       h('div', { class: 'acc-actions', id: 'ecoute-accueil' }, b.avec_texte === false ? null : boutonsEcoute(b.date), lire(lu ? 'Relire' : 'Lire')),
+      bilanComplet?.date === b.date && !bilanComplet.podcast?.audio_url && bilanComplet.podcast?.audio_etat === 'en_preparation'
+        ? h('p', { class: 'meta', 'aria-live': 'polite' }, 'Audio en préparation… la voix du téléphone peut lire en attendant.') : null,
     );
   }
 
