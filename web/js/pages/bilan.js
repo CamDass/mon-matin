@@ -1,5 +1,5 @@
 // Bilan du matin : lecteur du podcast, météo, actualités, mails, mot du jour, textes complets, bilans précédents.
-import { h, remplir, md, icone, lecteur, lienExterne, dateLocale, dateCourte, heureDe, aujourdhui, vide, quand } from '../ui.js';
+import { h, remplir, md, icone, lecteur, boutonMusique, lienExterne, dateLocale, dateCourte, heureDe, aujourdhui, vide, quand } from '../ui.js';
 import { api } from '../api.js';
 import { formaterTemps, dureeParlee, VITESSES } from '../lecture.js';
 
@@ -271,6 +271,8 @@ export async function afficher(ctx) {
   const texte = b.podcast?.texte || '';
   let audioUrl = b.podcast?.audio_url || null;
   let audioEtat = audioUrl ? null : b.podcast?.audio_etat || null; // 'en_preparation' | 'echec' | null
+  let audioMusiqueUrl = b.podcast?.audio_musique_url || null; // le même podcast avec la musique de fond
+  let musiqueEtat = b.podcast?.musique_etat || null;
   const nbMots = b.podcast?.mots || texte.split(/\s+/).filter(Boolean).length;
   const zoneBoutons = h('div', { class: 'lecteur' });
   // Mention de la source : fichier audio (voix du bilan), en préparation (voix du téléphone en attendant), ou voix du téléphone.
@@ -282,7 +284,7 @@ export async function afficher(ctx) {
           : 'Lu par la voix française de ton téléphone.';
   };
   majMention();
-  const charger = () => lecteur.charger({ cle: b.date, texte, audioUrl });
+  const charger = () => lecteur.charger({ cle: b.date, texte, audioUrl, audioMusiqueUrl });
   function majBoutons() {
     if (!audioUrl && !texte) return;
     const ici = lecteur.cle === b.date;
@@ -291,6 +293,7 @@ export async function afficher(ctx) {
       h('button', { type: 'button', onclick: () => { charger(); e === 'lecture' ? lecteur.pause() : lecteur.ecouter(); } },
         icone(e === 'lecture' ? 'pause' : 'ecouter', 18), e === 'lecture' ? 'Pause' : e === 'pause' ? 'Reprendre' : 'Écouter'),
       h('button', { type: 'button', class: 'secondaire', disabled: e === 'arret', onclick: () => lecteur.arreter() }, icone('stop', 16), 'Arrêter'),
+      audioMusiqueUrl ? boutonMusique('secondaire', () => { majBoutons(); rafraichir(); }) : null,
     );
   }
 
@@ -366,9 +369,9 @@ export async function afficher(ctx) {
   majBoutons();
   rafraichir();
   nettoyages.push(lecteur.abonnerProgres(rafraichir));
-  // Audio en préparation : on relit le bilan toutes les 15 s ; dès que le fichier existe, le lecteur bascule
+  // Audio ou musique en préparation : on relit le bilan toutes les 15 s ; dès que le fichier existe, le lecteur bascule
   // (sans interrompre une lecture en cours : il sert à la suivante).
-  if (audioEtat === 'en_preparation') {
+  if (audioEtat === 'en_preparation' || musiqueEtat === 'en_preparation') {
     const debutAttente = Date.now();
     const sonde = setInterval(async () => {
       if (document.hidden) return;
@@ -376,9 +379,11 @@ export async function afficher(ctx) {
       try {
         const x = await api.get(`/bilans/${encodeURIComponent(b.date)}`);
         if (x.podcast?.audio_url) {
-          clearInterval(sonde);
           audioUrl = x.podcast.audio_url;
           audioEtat = null;
+          audioMusiqueUrl = x.podcast.audio_musique_url || null;
+          musiqueEtat = x.podcast.musique_etat || null;
+          if (musiqueEtat !== 'en_preparation') clearInterval(sonde);
           if (lecteur.cle === b.date) charger();
         } else if (x.podcast?.audio_etat !== 'en_preparation') {
           clearInterval(sonde);

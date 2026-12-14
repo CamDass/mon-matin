@@ -387,3 +387,33 @@ test('fichier audio prêt pendant une lecture à la voix : pas d\'interruption, 
   b.l.ecouter();
   assert.equal(b.synth.dits.length, 0);
 });
+
+test('musique de fond : active par défaut, la note passe à la voix seule à la même position', () => {
+  const audio = fauxAudio();
+  const { l, stock } = monter({ creerAudio: () => audio });
+  l.charger({ cle: 'a', texte: '', audioUrl: '/audio/a.mp3', audioMusiqueUrl: '/audio/a.musique.mp3?v=1' });
+  l.ecouter();
+  assert.equal(l.musique, true);
+  assert.equal(audio.getAttribute('src'), '/audio/a.musique.mp3?v=1');
+  audio.currentTime = 42;
+  l.reglerMusique(false);
+  assert.equal(audio.getAttribute('src'), '/audio/a.mp3');
+  assert.equal(audio.currentTime, 42);
+  assert.equal(l.etat, 'lecture');
+  assert.equal(stock.get('monmatin-podcast-musique'), '0');
+  l.pause();
+  l.reglerMusique(true);
+  assert.equal(audio.getAttribute('src'), '/audio/a.musique.mp3?v=1');
+  assert.equal(audio.currentTime, 42);
+  assert.equal(audio.paused, true, 'en pause, changer de fichier ne relance pas la lecture');
+});
+
+test('musique de fond illisible : la voix seule prend le relais avant la voix du téléphone', () => {
+  const audio = fauxAudio();
+  const { l, synth } = monter({ creerAudio: () => audio });
+  l.charger({ cle: 'a', texte: 'x', audioUrl: '/audio/a.mp3', audioMusiqueUrl: '/audio/a.musique.mp3' });
+  l.ecouter();
+  audio.emit('error');
+  assert.equal(audio.getAttribute('src'), '/audio/a.mp3');
+  assert.equal(synth.dits.length, 0);
+});

@@ -31,6 +31,15 @@ Le téléphone lisait le podcast avec sa voix de synthèse (conflits avec Siri).
 - **Priorité des fichiers** (`fichierAudio`) : un `<date>.mp3` accompagné de son marqueur `<date>.json` (donc fabriqué par Azure) passe avant tout autre fichier ; sans marqueur, ordre inchangé (m4a, mp3, opus, ogg, wav), donc un fichier Voice Studio reste prioritaire tant qu'Azure n'a rien fabriqué pour la date.
 - Appli : le lecteur partagé joue `podcast.audio_url` (élément `<audio playsinline>` caché, `playbackRate` + `preservesPitch`, `navigator.mediaSession` pour l'écran verrouillé). Pendant la préparation (`podcast.audio_etat = 'en_preparation'`) la page Bilan affiche « Audio en préparation… », propose la voix du téléphone et relit le bilan toutes les 15 s ; une lecture en cours n'est jamais interrompue, le fichier sert à la suivante. Si le fichier ne se lit pas, bascule sur la voix du téléphone avec un toast. Le service worker laisse passer `/audio/` (réseau seul, requêtes Range natives).
 
+### Pauses et musique de fond (ffmpeg)
+
+- **Sujets** (`decouperSujets`) : les balises `§` / `§§` séparent les sujets ; sans balise, chaque paragraphe. Azure est appelé sujet par sujet ; au-delà de 18 requêtes elles sont espacées (quota gratuit : 20 par minute).
+- **Voix** (`assemblerVoix`) : silences de bord retirés, 2 s pleines entre les sujets, niveau -16 LUFS. Sans ffmpeg, la voix d'Azure est gardée avec ses pauses (un peu plus longues).
+- **Morceau** (`app.musique`) : importé dans Réglages, gardé sans silence de début ni de fin dans `data/musique/fond.flac`.
+- **Mixage** : `audio/<date>.musique.mp3`, à côté de la voix seule : musique en boucle sous la voix, fondu de 0,5 s au début et de 3 s à la fin, même durée. `<date>.musique.json` retient voix, morceau et volume ; tout changement refait la version (aujourd'hui et hier tout de suite, les autres à leur lecture). Un traitement à la fois.
+- **Lecteur** : note de musique active par défaut, barrée quand coupée (choix mémorisé sur le téléphone) ; elle passe d'un fichier à l'autre à la même position. Deux fichiers plutôt que deux lecteurs : iOS ne laisse pas régler le volume depuis la page.
+- `MONMATIN_FFMPEG` : chemin de ffmpeg (défaut `ffmpeg`, installé par `deploy/install.sh`).
+
 ### Bilans lus dans Notion (source « notion »)
 
 Une tâche planifiée Claude dans le cloud peut écrire le bilan chaque matin dans une page Notion (« Mémoire des 7 derniers bilans »). Le réglage `bilan.source = 'notion'` fait de l'appli un lecteur : `server/src/bilans-notion.js` lit la page (recherche automatique ou adresse enregistrée), analyse les blocs (fonction pure `analyserBlocs`), convertit chaque entrée au format bilan de l'appli (`versBilan`, `source: 'notion'`, rien d'inventé) et l'écrit selon des règles qui ne perdent jamais un texte ni `lu_le` (`decider`, `importerBilansNotion`). Le planificateur de `bilan-quotidien.js` ne lance alors plus rien (pas de doublon ni de consommation Claude). Synchro : démarrage, 10 min, 2 min de 6 h à 10 h tant que le texte du jour manque. Détail des règles : `docs/API.md`, « Bilans lus dans Notion ». En source « appli » (défaut), rien ne change : les agents rédigent le bilan.

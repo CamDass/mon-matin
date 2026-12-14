@@ -399,6 +399,61 @@ export async function afficher(ctx) {
     return section('Voix du podcast', zone, msg.el, h('div', { class: 'ins-actions' }, bouton));
   }
 
+  // ------------------------------------------------ Musique de fond du podcast
+  function sectionMusique() {
+    const msg = messages();
+    const statut = h('p');
+    const detail = h('p', { class: 'meta', 'aria-live': 'polite' });
+    const choix = h('input', { type: 'file', accept: 'audio/mpeg,.mp3', 'aria-label': 'Choisir un fichier MP3' });
+    const valeur = h('strong');
+    const volume = h('input', { type: 'range', 'aria-label': 'Volume de la musique de fond' });
+    const retirer = h('button', { type: 'button', class: 'secondaire' }, 'Retirer la musique');
+    const pourcent = () => `${String(volume.value).replace('.', ',')} %`;
+    function rendre() {
+      const m = regl.musique || {};
+      statut.textContent = m.nom ? `Morceau : ${m.nom}` : 'Aucun morceau : le podcast est lu sans musique.';
+      Object.assign(volume, { min: String(m.volume_min ?? 0.5), max: String(m.volume_max ?? 10), step: '0.5' });
+      volume.value = String(m.volume ?? 2);
+      valeur.textContent = pourcent();
+      retirer.hidden = !m.nom;
+      detail.textContent = m.erreur ? `Dernière erreur : ${m.erreur}` : m.en_cours ? 'La version avec musique se prépare…' : '';
+    }
+    async function appeler(requete, message) {
+      msg.vider();
+      try {
+        regl.musique = await requete();
+        msg.ok(message);
+      } catch (e) {
+        msg.erreur(e.message);
+      }
+      rendre();
+    }
+    choix.addEventListener('change', async () => {
+      const f = choix.files?.[0];
+      if (!f) return;
+      if (f.size > 30 * 1024 * 1024) return msg.erreur('Fichier trop lourd (30 Mo maximum).');
+      choix.disabled = true;
+      detail.textContent = 'Envoi et préparation du morceau…';
+      await appeler(() => api.post(`/reglages/musique?nom=${encodeURIComponent(f.name)}`, f), 'Musique enregistrée.');
+      choix.disabled = false;
+      choix.value = '';
+    });
+    volume.addEventListener('input', () => { valeur.textContent = pourcent(); });
+    volume.addEventListener('change', () => appeler(() => api.put('/reglages/musique', { volume: Number(volume.value) }), 'Volume enregistré.'));
+    retirer.addEventListener('click', async () => {
+      if (await confirmer('Le podcast sera lu sans musique.', { titre: 'Retirer la musique ?', ok: 'Retirer' })) {
+        await appeler(() => api.del('/reglages/musique'), 'Musique retirée.');
+      }
+    });
+    rendre();
+    return section('Musique de fond',
+      h('p', { class: 'meta' }, 'Jouée en boucle sous la voix du podcast. La note de musique du lecteur la coupe ou la remet.'),
+      statut, choix,
+      h('p', {}, 'Volume : ', valeur), volume,
+      h('p', { class: 'meta' }, 'De 1 à 3 % conseillé.'),
+      detail, msg.el, h('div', { class: 'ins-actions' }, retirer));
+  }
+
   function sectionMeteo() {
     const ville = champTexte({ libelle: 'Ville', valeur: regl.meteo?.ville || '', placeholder: 'Par exemple : Lyon', maxlength: 80, autocomplete: 'address-level2' });
     const msg = messages();
@@ -649,7 +704,7 @@ export async function afficher(ctx) {
   groupeAppli = h('div', { class: 'ins-groupe' }, sectionAssistant(), sectionAPropos(), sectionMeteo(), sectionTgtg());
   groupeAppli.hidden = regl.bilan?.source === 'notion';
   remplir(ctx.racine, h('div', { class: 'ins-reglages' },
-    sectionNotion(), sectionClaude(), sectionBilan(), sectionVoix(), groupeAppli, sectionGoogle(), sectionMaj()));
+    sectionNotion(), sectionClaude(), sectionBilan(), sectionVoix(), sectionMusique(), groupeAppli, sectionGoogle(), sectionMaj()));
   ctx.titre('Réglages');
 
   return {

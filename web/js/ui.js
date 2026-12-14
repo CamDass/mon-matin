@@ -37,6 +37,8 @@ const ICONES = {
   ecouter: 'M7 4.5v15l12.5-7.5z',
   pause: 'M8 5v14M16 5v14',
   stop: 'M6 6h12v12H6z',
+  note: 'M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  note_coupee: 'M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM3 3l18 18',
   externe: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   journee: 'M5 6h14v13H5zM5 10h14M9 4v4M15 4v4',
   objectifs: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 16.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zM12 12h.01',
@@ -330,3 +332,13 @@ export const lecteur = creerLecteur({
   },
   avertir: (message) => toast(message, { type: 'erreur' }),
 });
+
+/** Note de musique du lecteur : active par défaut, barrée quand la musique de fond est coupée (choix mémorisé). */
+export function boutonMusique(classe, apres) {
+  const active = lecteur.musique;
+  return h('button', {
+    type: 'button', class: `${classe} btn-musique`, 'aria-pressed': String(active), 'aria-label': 'Musique de fond',
+    title: active ? 'Couper la musique de fond' : 'Activer la musique de fond',
+    onclick: () => { lecteur.reglerMusique(!active); apres(); },
+  }, icone(active ? 'note' : 'note_coupee', 18));
+}

@@ -1,5 +1,5 @@
 // Accueil : maintenant, bilan du jour, météo, prochains éléments, validations, priorités.
-import { h, remplir, icone, lecteur, heure, heureDe, quand, dateLocale, aujourdhui, vide, toast, ilYa, pluriel } from '../ui.js';
+import { h, remplir, icone, lecteur, boutonMusique, heure, heureDe, quand, dateLocale, aujourdhui, vide, toast, ilYa, pluriel } from '../ui.js';
 import { api } from '../api.js';
 import { marquerLu } from './bilan.js';
 import { cocherTache } from './projets.js';
@@ -23,15 +23,29 @@ export async function afficher(ctx) {
   function prechargerBilan() {
     const b = d.bilan;
     // Audio encore en préparation : on relit le bilan à chaque rafraîchissement pour récupérer le fichier dès qu'il existe.
-    const audioAttendu = bilanComplet?.date === b?.date && !bilanComplet.podcast?.audio_url && bilanComplet.podcast?.audio_etat === 'en_preparation';
+    const p = bilanComplet?.date === b?.date ? bilanComplet?.podcast : null;
+    const audioAttendu = !!p && ((!p.audio_url && p.audio_etat === 'en_preparation') || p.musique_etat === 'en_preparation');
     if (!b?.disponible || (bilanComplet && bilanComplet.date === b.date && !audioAttendu)) return chargementBilan;
     chargementBilan = api.get(`/bilans/${b.date}`).then((x) => {
       bilanComplet = x;
       // Le fichier vient d'arriver : le lecteur bascule sans interrompre une lecture en cours.
-      if (lecteur.cle === x.date && x.podcast?.audio_url) lecteur.charger({ cle: x.date, texte: x.podcast.texte, audioUrl: x.podcast.audio_url });
+      if (lecteur.cle === x.date && x.podcast?.audio_url) lecteur.charger(sourceDe(x));
+      if (x.podcast?.audio_musique_url) majEcoute(); // la note de musique apparaît
       return x;
     }).catch(() => null);
     return chargementBilan;
+  }
+
+  const sourceDe = (x) => ({
+    cle: x.date, texte: x.podcast?.texte, audioUrl: x.podcast?.audio_url || null, audioMusiqueUrl: x.podcast?.audio_musique_url || null,
+  });
+
+  // Redessine seulement les boutons d'écoute de la carte Bilan.
+  function majEcoute() {
+    const zone = document.getElementById('ecoute-accueil');
+    const b = d.bilan;
+    if (!zone || !b || !ctx.actif()) return;
+    remplir(zone, ...(b.avec_texte === false ? [] : boutonsEcoute(b.date).filter(Boolean)), h('a', { class: 'acc-btn fantome', href: '#/bilan' }, b.lu ? 'Relire' : 'Lire'));
   }
 
   // ------------------------------------------------ Mise en page « Aube » (identique à la maquette)
@@ -289,6 +303,7 @@ export async function afficher(ctx) {
     return [
       h('button', { type: 'button', class: 'acc-btn primaire btn-ecouter', onclick: () => ecouter(date) }, icone(lib === 'Pause' ? 'pause' : 'ecouter', 16), lib),
       actif ? h('button', { type: 'button', class: 'acc-btn fantome', onclick: () => lecteur.arreter(), 'aria-label': 'Arrêter la lecture' }, icone('stop', 14), 'Arrêter') : null,
+      bilanComplet?.date === date && bilanComplet.podcast?.audio_musique_url ? boutonMusique('acc-btn fantome', majEcoute) : null,
     ];
   }
 
@@ -297,7 +312,7 @@ export async function afficher(ctx) {
     // Le bilan est préchargé : la lecture démarre dans le geste de l'utilisateur (exigé par iOS).
     const b = bilanComplet?.date === date ? bilanComplet : await prechargerBilan();
     if (!b) return toast('Bilan introuvable pour l’instant.', { type: 'erreur' });
-    lecteur.charger({ cle: b.date, texte: b.podcast?.texte, audioUrl: b.podcast?.audio_url || null });
+    lecteur.charger(sourceDe(b));
     lecteur.ecouter();
   }
 
@@ -641,11 +656,8 @@ export async function afficher(ctx) {
         b.lu_le = r?.lu_le || b.lu_le;
       }).catch(() => (luEnvoye = false));
     }
-    const zone = document.getElementById('ecoute-accueil');
-    if (zone && ctx.actif()) {
-      if (etat === 'arret' && b.lu) rendre();
-      else remplir(zone, ...(b.avec_texte === false ? [] : boutonsEcoute(b.date).filter(Boolean)), h('a', { class: 'acc-btn fantome', href: '#/bilan' }, b.lu ? 'Relire' : 'Lire'));
-    }
+    if (etat === 'arret' && b.lu && document.getElementById('ecoute-accueil') && ctx.actif()) rendre();
+    else majEcoute();
   });
 
   async function rafraichir() {

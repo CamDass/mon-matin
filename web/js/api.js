@@ -44,14 +44,15 @@ async function requete(methode, chemin, corps) {
     return donnees;
   }
 
+  const fichier = typeof Blob !== 'undefined' && corps instanceof Blob; // un MP3, envoyé tel quel
   let rep;
   try {
     rep = await fetch(`api${chemin}`, {
       method: methode,
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: corps !== undefined ? { 'Content-Type': 'application/json', Accept: 'application/json' } : { Accept: 'application/json' },
-      body: corps !== undefined ? JSON.stringify(corps) : undefined,
+      headers: corps !== undefined ? { 'Content-Type': fichier ? 'audio/mpeg' : 'application/json', Accept: 'application/json' } : { Accept: 'application/json' },
+      body: corps === undefined ? undefined : fichier ? corps : JSON.stringify(corps),
     });
   } catch {
     if (methode === 'GET') signaler(true);

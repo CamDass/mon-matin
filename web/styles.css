@@ -317,6 +317,9 @@ details.replie-carte[open] { padding-bottom: 14px; }
 .podcast .carte-tete .meta { white-space: nowrap; }
 .lecteur { display: flex; gap: 8px; }
 .lecteur button { flex: 1 1 0; }
+.lecteur button.btn-musique { flex: 0 0 52px; }
+.btn-musique[aria-pressed="false"] { opacity: .6; }
+.ins-section input[type="range"] { width: 100%; padding: 0; border: 0; background: transparent; accent-color: var(--accent); min-height: 44px; }
 .lecteur .audio, audio { width: 100%; min-height: 44px; display: block; }
 .lecteur-barre { display: grid; grid-template-columns: 5ch minmax(0, 1fr) 5ch; align-items: center; gap: 8px; margin-top: 10px; }
 .lecteur-temps { font-size: .85rem; color: var(--discret); font-variant-numeric: tabular-nums; }

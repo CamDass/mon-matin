@@ -7,6 +7,7 @@ import {
 
 const CLE_VITESSE = 'monmatin-podcast-vitesse';
 const CLE_CPS = 'monmatin-podcast-cps';
+const CLE_MUSIQUE = 'monmatin-podcast-musique'; // '0' = coupée ; active par défaut
 
 /**
  * deps : synthese() → speechSynthesis | null ; creerEnonce(texte) → utterance ; creerAudio() → <audio> ;
@@ -31,10 +32,15 @@ export function creerLecteur(deps = {}) {
   const lire = (cle) => { try { return stockage.lire(cle); } catch { return null; } };
   const ecrire = (cle, v) => { try { stockage.ecrire(cle, v); } catch { /* stockage indisponible */ } };
 
-  let source = null; // { cle, texte, audioUrl, audioEchec?, audioEnAttente? } : audioEnAttente = fichier prêt pendant une lecture à la voix
+  // { cle, texte, audioUrl, audioMusiqueUrl?, audioEchec?, musiqueEchec?, audioEnAttente? } : audioEnAttente = fichier prêt
+  // pendant une lecture à la voix ; audioMusiqueUrl = le même podcast avec la musique de fond (même durée).
+  let source = null;
   let audio = null;
   let etat = 'arret'; // 'arret' | 'lecture' | 'pause'
   let vitesse = normaliserVitesse(lire(CLE_VITESSE));
+  let musique = lire(CLE_MUSIQUE) !== '0';
+  let cleChargee = null; // bilan dont l'élément audio porte le fichier
+  let replacer = null; // position à remettre une fois le nouveau fichier chargé
   const cps = Object.fromEntries(VITESSES.map((v) => [v, CPS_BASE * v]));
   try {
     const sauve = JSON.parse(lire(CLE_CPS) || '{}');
@@ -250,9 +256,37 @@ export function creerLecteur(deps = {}) {
     surSession((s) => s.position({ duree: audio.duration, vitesse, position: Math.min(audio.currentTime || 0, audio.duration) }));
   }
 
+  const urlVoulue = () => (musique && source?.audioMusiqueUrl && !source.musiqueEchec ? source.audioMusiqueUrl : source?.audioUrl);
+
+  // Pose le bon fichier (avec ou sans musique). Pour le même bilan, la position est gardée.
+  function poserSource() {
+    const url = urlVoulue();
+    if (!audio || !url || audio.getAttribute('src') === url) return false;
+    const position = cleChargee === source.cle ? (replacer ?? audio.currentTime ?? 0) : 0;
+    cleChargee = source.cle;
+    audio.setAttribute('src', url);
+    replacer = position > 0 ? position : null;
+    try { audio.currentTime = position; } catch { /* pas encore de métadonnées */ }
+    return true;
+  }
+  function changerDeFichier(enLecture) {
+    if (poserSource() && enLecture) Promise.resolve(audio.play()).catch(() => {});
+  }
+  function reglerMusique(active) {
+    musique = !!active;
+    ecrire(CLE_MUSIQUE, musique ? '1' : '0');
+    if (modeAudio()) changerDeFichier(etat === 'lecture');
+    notifier();
+  }
+
   // Lecture du fichier impossible (réseau, format) : on bascule sur la voix du téléphone, à peu près au même endroit.
   function surErreurAudio(voulue = false) {
     if (!source?.audioUrl || source.audioEchec) return;
+    if (source.audioMusiqueUrl && audio?.getAttribute('src') === source.audioMusiqueUrl) {
+      source.musiqueEchec = true; // la version avec musique ne se lit pas : la voix seule d'abord
+      changerDeFichier(voulue || etat === 'lecture');
+      return;
+    }
     const reprise = audio && Number.isFinite(audio.currentTime) ? audio.currentTime / vitesse : 0;
     const enLecture = voulue || etat === 'lecture';
     source.audioEchec = true;
@@ -304,6 +338,11 @@ export function creerLecteur(deps = {}) {
       });
       audio.addEventListener('loadedmetadata', () => {
         audio.playbackRate = vitesse;
+        if (replacer !== null) {
+          const p = replacer;
+          replacer = null;
+          if (Math.abs((audio.currentTime || 0) - p) > 1) audio.currentTime = p;
+        }
         notifier();
         majSession();
       });
@@ -315,7 +354,7 @@ export function creerLecteur(deps = {}) {
         });
       }
     }
-    if (source?.audioUrl && audio.getAttribute('src') !== source.audioUrl) audio.setAttribute('src', source.audioUrl);
+    poserSource();
     return audio;
   }
 
@@ -323,6 +362,7 @@ export function creerLecteur(deps = {}) {
   function arreter() {
     oublierEnCours();
     cible = { i: 0, offset: 0 };
+    replacer = null;
     if (audio) {
       audio.pause();
       try { audio.currentTime = 0; } catch { /* pas de position */ }
@@ -332,15 +372,22 @@ export function creerLecteur(deps = {}) {
     else notifier();
     appliquerEnAttente();
   }
+  function majMusique(s) {
+    const url = s.audioMusiqueUrl ?? null;
+    if ((source.audioMusiqueUrl ?? null) !== url) source.musiqueEchec = false;
+    source.audioMusiqueUrl = url;
+  }
   function charger(s) {
     if (source && source.cle === s.cle && source.audioUrl === s.audioUrl) {
       source.texte = s.texte;
+      majMusique(s);
       return;
     }
     if (source && source.cle === s.cle && etat !== 'arret') {
       // Le fichier audio vient d'être prêt (ou a changé) pendant une lecture : on ne l'interrompt pas, le fichier servira à la suivante.
       source.texte = s.texte;
       source.audioEnAttente = s.audioUrl ?? null;
+      majMusique(s);
       return;
     }
     arreter();
@@ -357,7 +404,9 @@ export function creerLecteur(deps = {}) {
       a.playbackRate = vitesse;
       surSession((s) => s.metadonnees(source.cle));
       // play() est appelé tout de suite : sur iOS il doit partir du geste de l'utilisateur.
+      const url = a.getAttribute('src');
       Promise.resolve(a.play()).catch((e) => {
+        if (a.getAttribute('src') !== url) return; // le fichier a déjà été remplacé (voix seule)
         if (e?.name === 'AbortError') return; // interrompu par une pause ou un changement de source
         if (e?.name === 'NotAllowedError') return avertir('Lecture refusée par le navigateur : touche « Écouter » de nouveau.');
         surErreurAudio(true);
@@ -383,6 +432,7 @@ export function creerLecteur(deps = {}) {
     if (!Number.isFinite(s)) return;
     if (modeAudio()) {
       const a = elementAudio();
+      replacer = null;
       let cibleAudio = Math.max(0, s * vitesse);
       if (Number.isFinite(a.duration)) cibleAudio = Math.min(cibleAudio, a.duration);
       try { a.currentTime = cibleAudio; } catch { /* pas encore de métadonnées */ }
@@ -426,6 +476,10 @@ export function creerLecteur(deps = {}) {
     duree,
     estimerDuree,
     reglerVitesse,
+    reglerMusique,
+    get musique() {
+      return musique;
+    },
     get vitesse() {
       return vitesse;
     },

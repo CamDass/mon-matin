@@ -85,6 +85,7 @@ Le **bilan** est l'objet produit par l'agent de synthèse : format `agents/schem
 - `POST /api/bilans/:date/lu` → `{ "lu_le": ISO }` (idempotent : garde la première lecture).
 - `POST /api/bilans/notion` → synchronise maintenant les bilans de la page Notion (source « notion » seulement, sinon 409) → `{ "ok": bool, "erreurs": [string], "nombre": n, "page": { id, titre, url, auto, autres }|null, "resume": { crees, remplaces, identiques, conserves, futures, demos_supprimes, nombre } }`. Une erreur Notion (`ok: false`) ne supprime rien. Voir « Bilans lus dans Notion » plus bas.
 - `podcast.audio_url` : `/audio/AAAA-MM-JJ.mp3` (ou autre format) quand un fichier existe. `podcast.audio_etat` (sans fichier, seulement si `SPEECH_KEY` est défini, pour aujourd'hui et hier) : `"en_preparation"` (génération Azure à venir ou en cours) ou `"echec"` (2 échecs pour ce texte). Voir « Voix du podcast ».
+- `podcast.audio_musique_url` : `/audio/AAAA-MM-JJ.musique.mp3?v=…`, le même podcast avec la musique de fond (même durée), quand un morceau est configuré. Sinon `podcast.musique_etat` : `"en_preparation"` (mixage lancé par cette lecture) ou `"echec"`. Voir « Musique de fond ».
 - `GET /audio/<fichier>` : mp3, m4a, opus, ogg, wav seulement (le marqueur `.json` et `usage.json` ne sont pas servis) ; requêtes `Range` → 206 (Safari l'exige), `Cache-Control: no-cache` + ETag (un audio régénéré garde son nom).
 - 🔑 `POST /api/bilans` (corps = bilan) → `{ "ok": true, "date", "validations_creees": n }` ; lance en arrière-plan la fabrication de l'audio Azure si `SPEECH_KEY` est défini. Remplace le bilan de la même date. Crée une Validation par rappel `a_valider` du bilan (`id` du rappel, `non_notifie` = `!notification.envoyee`, `lie_a` → date détectée pour remplir date/heure/source) ; ne touche jamais une validation déjà répondue.
 
@@ -145,6 +146,12 @@ Un arbre de petits appels Claude Code (modèle Haiku par défaut, réglage `assi
 ### Voix du podcast (Azure AI Speech)
 - `GET /api/reglages/voix` (aussi dans `GET /api/reglages`, clé `voix`) → `{ "configuree": bool, "region", "voix_configuree", "voix_repli", "plafond_caracteres", "en_cours": bool, "derniere": { "date", "voix", "caracteres", "genere_le" }|null, "mois": { "mois": "AAAA-MM", "caracteres", "gratuits": 500000 }, "derniere_erreur": { "le", "date", "message" }|null }`. Jamais la clé, pas même sa fin.
 - `POST /api/reglages/voix/regenerer` → même objet ; repart de zéro pour l'audio du jour (efface mp3, marqueur et compteur d'échecs, attend la fin de la génération). 503 sans `SPEECH_KEY`, 409 sans texte de podcast aujourd'hui. Un échec de génération n'est pas une erreur HTTP : voir `derniere_erreur`.
+
+### Musique de fond
+- `GET /api/reglages/musique` (aussi dans `GET /api/reglages`, clé `musique`) → `{ "nom": string|null, "volume": 2, "volume_min": 0.5, "volume_max": 10, "en_cours": bool, "erreur": string|null }`.
+- `POST /api/reglages/musique?nom=<fichier>` : corps = le MP3 lui-même, `Content-Type: audio/mpeg` (415 sinon), 30 Mo maximum (413). Remplace le morceau. 400 si le fichier n'est pas un MP3 lisible, 503 sans ffmpeg.
+- `PUT /api/reglages/musique` `{ "volume": 0.5 à 10 }` : pourcentage du morceau ramené à un niveau de référence (1 à 3 conseillé).
+- `DELETE /api/reglages/musique` → retire le morceau et les versions avec musique.
 
 ### Bilans lus dans Notion
 Réglage `bilan.source` : `appli` (défaut, l'appli rédige son bilan avec les agents) ou `notion` (elle affiche ceux qu'une tâche planifiée externe écrit dans la page Notion « Mémoire des N derniers bilans » ou « Bilans du matin »). En source `notion`, le planificateur de l'appli ne lance plus rien, `prochain` est `null`, et `POST /api/bilan/lancer` répond 409.
