@@ -1,21 +1,27 @@
-// Assistant des notes : arbre de décision de petits appels Claude (Haiku), sans aucun outil.
-//   Niveau 0  routeur   : la note → demandes (agenda, tâches, vacances, mémoire)
-//   Niveau 1  choix     : par demande, l'opération et les cibles (en parallèle d'une demande à l'autre)
-//   Niveau 2  paramètres: les valeurs exactes, avec les seuls enregistrements visés et une table de calendrier calculée par le code
-//   Code      garde-fous: certitude, ids, nombre de cibles, dates, agendas externes ; puis écriture (en séquence) et journal d'annulation.
+// Assistant des notes : arbre de décision de petits appels Claude, sans aucun outil.
+//   Niveau 0  routeur   : la note → demandes (agenda, tâches, projets, vacances, mémoire) ; modèle `assistant.modele_routeur` (Sonnet)
+//   Niveau 1  choix     : par demande, l'opération et les cibles (en parallèle d'une demande à l'autre) ; modèle `assistant.modele` (Haiku)
+//   Niveau 2  paramètres: les valeurs exactes, avec les seuls enregistrements visés, une table de calendrier et les plages fixes (cours, travail)
+//   Escalade  : un niveau 1 ou 2 invalide, incertain (< 0,7) ou signalé par le code est refait avec `assistant.modele_escalade` (Sonnet)
+//             et un contexte enrichi (règles, plages fixes, listes complètes) ; la demande porte alors `escalade: true`.
+//   Code      garde-fous: certitude, ids, nombre de cibles, dates, jour identifiable, agendas externes ; puis écriture (en séquence)
+//             et journal d'annulation.
+// Les règles de l'utilisateur (regles.js) sont injectées dans chaque prompt.
 // L'assistant n'écrit pas de réponse : au plus une phrase courte quand elle est vraiment utile.
 import { iso } from '../dates.js';
 import { fournisseurAgenda } from '../agenda-ecriture.js';
 import { ErreurHttp } from '../router.js';
-import { creerAppel } from './appel.js';
+import { creerAppel, lireModeles } from './appel.js';
 import { rejouer } from './annulation.js';
 import { construireCalendrier } from './calendrier.js';
 import {
-  contexteAgenda, contexteTaches, contexteVacances, maintenantParis,
+  contexteAgenda, contexteProjets, contexteTaches, contexteVacances, maintenantParis, plagesDuJour,
 } from './contextes.js';
 import { creerNiveaux } from './niveaux.js';
 import { notionPourEcrire } from './notion-taches.js';
-import { traiterDemande } from './operations.js';
+import { SEUIL_CERTITUDE, traiterDemande } from './operations.js';
+import { lireRegles } from './regles.js';
+import { dateOuHeureImplicite } from './signaux.js';
 
 export { extraireJson, lireReponse } from './appel.js';
 
@@ -25,7 +31,7 @@ const texteDemande = (d) => (d.extrait && d.extrait !== d.texte ? `${d.texte}\nE
 const raccourci = (s, n = 60) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
 
 export function creerAssistantNote({ db, config, reglages, claude, app }) {
-  const niveaux = creerNiveaux(creerAppel({ db, config, reglages }));
+  const niveaux = creerNiveaux(creerAppel({ db, config, reglages }), { regles: () => lireRegles(config), modeles: () => lireModeles(db) });
   const horloge = () => config.horlogeAssistant?.() ?? new Date();
   const enAnnulation = new Set();
   let file = Promise.resolve();
@@ -60,38 +66,62 @@ export function creerAssistantNote({ db, config, reglages, claude, app }) {
   async function traiter(note) {
     try {
       const m = maintenantParis(horloge());
-      const ctx = { ...contexteEcriture(), m, calendrier: construireCalendrier(m.date) };
+      const ctx = { ...contexteEcriture(), m, calendrier: construireCalendrier(m.date), plages: plagesDuJour(db, m) };
 
       // Niveau 0
       const demandes = await niveaux.router(m, note.texte);
-      db.prepare('UPDATE assistant_notes SET demandes = ? WHERE note_id = ?')
-        .run(JSON.stringify(demandes.map((d) => ({ domaine: d.domaine, texte: d.texte, ...(d.extrait ? { extrait: d.extrait } : {}) }))), note.id);
+      const escalades = new Set(); // demandes dont un niveau a été refait avec le modèle d'escalade
+      const enregistrerDemandes = () => db.prepare('UPDATE assistant_notes SET demandes = ? WHERE note_id = ?')
+        .run(JSON.stringify(demandes.map((d, i) => ({
+          domaine: d.domaine, texte: d.texte, ...(d.extrait ? { extrait: d.extrait } : {}), ...(escalades.has(i) ? { escalade: true } : {}),
+        }))), note.id);
+      enregistrerDemandes();
 
       // Niveau 1 : une décision par demande, en parallèle (lecture seule), sur le même instantané des données.
-      const contextes = {};
-      const connus = {};
-      for (const d of demandes) {
-        if (d.domaine === 'memoire' || contextes[d.domaine]) continue;
-        if (d.domaine === 'agenda' || d.domaine === 'taches') {
-          continue; // contexte propre à chaque demande (candidats d'après son texte), construit plus bas
-        } else {
-          contextes.vacances = contexteVacances(db, m);
-          connus.vacances = new Set(contextes.vacances.vacances.map((v) => v.id));
+      const vacances = demandes.some((d) => d.domaine === 'vacances') ? contexteVacances(db, m) : null;
+      /** Contexte du domaine d'une demande (`enrichi` : listes complètes) et ids que le modèle a pu voir. */
+      const construire = async (d, enrichi) => {
+        const texte = texteDemande(d);
+        if (d.domaine === 'taches') {
+          const c = contexteTaches(db, m, texte, { complet: enrichi });
+          return { contexte: c, connus: new Set([...c.taches_ouvertes, ...c.taches_terminees_recemment].map((t) => t.id)) };
         }
-      }
-      const connusDemande = demandes.map((d) => connus[d.domaine]);
+        if (d.domaine === 'agenda') {
+          const c = await contexteAgenda(ctx.agenda, m, texte, { complet: enrichi });
+          return { contexte: c, connus: new Set(c.evenements.map((e) => e.id)) };
+        }
+        if (d.domaine === 'projets') {
+          const c = contexteProjets(db, m, texte);
+          return { contexte: c, connus: new Set(c.projets.map((x) => x.id)) };
+        }
+        return { contexte: vacances, connus: new Set(vacances.vacances.map((v) => v.id)) };
+      };
+      /** Raison d'escalader une décision (null : on la garde). Les signaux viennent du code, pas du modèle. */
+      const raisonEscalade = (d, decision, contexte) => {
+        if (decision.certitude < SEUIL_CERTITUDE) return 'certitude';
+        if (d.domaine === 'agenda' && decision.operation === 'creer' && dateOuHeureImplicite(texteDemande(d))) return 'date ou heure non dite';
+        if (!['creer', 'ajouter', 'aucune'].includes(decision.operation) && contexte.ex_aequo) return 'candidats à égalité';
+        return null;
+      };
       const choix = await Promise.all(demandes.map(async (d, i) => {
         if (d.domaine === 'memoire') return null;
         try {
-          let contexte = contextes[d.domaine];
-          if (d.domaine === 'taches') {
-            contexte = contexteTaches(db, m, texteDemande(d));
-            connusDemande[i] = new Set([...contexte.taches_ouvertes, ...contexte.taches_terminees_recemment].map((t) => t.id));
-          } else if (d.domaine === 'agenda') {
-            contexte = await contexteAgenda(ctx.agenda, m, texteDemande(d));
-            connusDemande[i] = new Set(contexte.evenements.map((e) => e.id));
+          const texte = texteDemande(d);
+          const base = await construire(d, false);
+          let decision = null;
+          let erreur = null;
+          try { decision = await niveaux.choisir(d.domaine, base.contexte, texte); } catch (e) { erreur = e; }
+          if (decision && !raisonEscalade(d, decision, base.contexte)) return { decision, connus: base.connus };
+          // Escalade : même niveau, modèle plus fort, contexte enrichi. Si elle échoue, une première décision valide est gardée.
+          try {
+            const riche = await construire(d, true);
+            const seconde = await niveaux.choisir(d.domaine, riche.contexte, texte, { enrichi: true, plages: ctx.plages });
+            escalades.add(i);
+            return { decision: { ...seconde, escalade: true }, connus: riche.connus };
+          } catch (e) {
+            if (decision) return { decision, connus: base.connus };
+            throw erreur ?? e;
           }
-          return { decision: await niveaux.choisir(d.domaine, contexte, texteDemande(d)) };
         } catch (e) {
           return { erreur: raccourci(e.message, 120) };
         }
@@ -117,7 +147,8 @@ export function creerAssistantNote({ db, config, reglages, claude, app }) {
         }
         let r;
         try {
-          r = await traiterDemande({ ctx, niveaux, domaine: d.domaine, demande: texteDemande(d), decision: c.decision, connus: connusDemande[i] });
+          r = await traiterDemande({ ctx, niveaux, domaine: d.domaine, demande: texteDemande(d), decision: c.decision, connus: c.connus });
+          if (r.escalade) escalades.add(i);
         } catch (e) {
           ignorees.push({ type: 'demande', domaine: d.domaine, raison: 'demande non traitée (erreur interne)' });
           continue;
@@ -129,6 +160,7 @@ export function creerAssistantNote({ db, config, reglages, claude, app }) {
         ignorees.push(...r.ignorees);
         if (r.phrase && !phrases.includes(r.phrase)) phrases.push(r.phrase);
       }
+      try { enregistrerDemandes(); } catch { /* base fermée */ }
       if (notion) await app?.pousserNotion?.();
       if (agissantes > 0 && echecs === agissantes) throw new Error(premiereErreur);
       fin(note.id, 'fait', { ignorees, phrase: phrases.length ? raccourci(phrases.join(' '), 240) : null });

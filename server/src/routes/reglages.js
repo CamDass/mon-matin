@@ -3,7 +3,9 @@
 import { ErreurHttp } from '../router.js';
 import * as v from '../valider.js';
 import { lireCleServiceGoogle } from '../google.js';
-import { transaction } from '../db.js';
+import { ecrireParametre, transaction } from '../db.js';
+import { lireModeles, MODELES_CHOIX } from '../assistant/appel.js';
+import { ecrireReglesPerso, lireReglesPerso, REGLES_PERSO_MAX } from '../assistant/regles.js';
 import { idPage } from '../notion.js';
 import { TAILLE_MAX_MORCEAU } from '../musique.js';
 
@@ -21,6 +23,8 @@ export function lireReglages(app) {
   return {
     personnalite: { ...personnalitePublique(r), modeles: r.modeles() },
     a_propos: r.aPropos(),
+    // Assistant des notes : modèles (niveaux 1 et 2, escalade, routeur) et règles personnelles (<dossierDonnees>/assistant-regles.md).
+    assistant: { ...lireModeles(app.db), modeles: MODELES_CHOIX, regles: lireReglesPerso(app.config), regles_max: REGLES_PERSO_MAX },
     bilan: { ...r.bilan(), notion: app.bilanNotion.etat() },
     meteo: r.meteo(),
     too_good_to_go: r.tooGoodToGo(),
@@ -177,6 +181,20 @@ export function enregistrer(r) {
     v.objet(corps);
     const texte = v.texte(corps.texte, 'texte', { max: 10_000 });
     app.reglages.ecrireAPropos(texte ?? '');
+    return lireReglages(app);
+  });
+
+  // Assistant des notes : les trois modèles (haiku, sonnet, opus) et les règles personnelles. Tout champ est facultatif.
+  r.put('/api/reglages/assistant', ({ app, corps }) => {
+    v.objet(corps);
+    const modeles = {};
+    for (const cle of ['modele', 'modele_escalade', 'modele_routeur']) {
+      const m = v.choix(corps[cle], cle, MODELES_CHOIX);
+      if (m !== undefined) modeles[cle] = m;
+    }
+    const regles = v.texte(corps.regles, 'regles', { max: REGLES_PERSO_MAX });
+    for (const [cle, m] of Object.entries(modeles)) ecrireParametre(app.db, `assistant.${cle}`, m);
+    if (regles !== undefined) ecrireReglesPerso(app.config, regles ?? '');
     return lireReglages(app);
   });
 

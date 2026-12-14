@@ -32,10 +32,12 @@ if (args[0] === '--version') {
     // Arbre de décision de l'assistant : FAUX_CLAUDE_REPONSES = fichier JSON { "<NIVEAU>": réponse | [réponse 1, réponse 2…] },
     // lu d'après la ligne « NIVEAU: <nom> » du prompt. Une liste est consommée dans l'ordre (compteur dans <fichier>.<niveau>.n),
     // une chaîne est renvoyée telle quelle (pour simuler du non-JSON). FAUX_CLAUDE_TRACE reçoit aussi appels.jsonl :
-    // une ligne { niveau, args, prompt } par appel.
+    // une ligne { niveau, modele, args, prompt } par appel
+    // (modele = valeur de --model : haiku, sonnet, opus…).
     const niveau = /^NIVEAU: (\S+)/m.exec(t)?.[1] ?? null;
+    const modele = args.includes('--model') ? args[args.indexOf('--model') + 1] : null;
     if (niveau && process.env.FAUX_CLAUDE_TRACE) {
-      fs.appendFileSync(path.join(process.env.FAUX_CLAUDE_TRACE, 'appels.jsonl'), `${JSON.stringify({ niveau, args, prompt: t })}\n`);
+      fs.appendFileSync(path.join(process.env.FAUX_CLAUDE_TRACE, 'appels.jsonl'), `${JSON.stringify({ niveau, modele, args, prompt: t })}\n`);
     }
     if (process.env.FAUX_CLAUDE_ATTENTE_MS) {
       setTimeout(() => {}, Number(process.env.FAUX_CLAUDE_ATTENTE_MS));
@@ -45,9 +47,10 @@ if (args[0] === '--version') {
       const fichierReponses = process.env.FAUX_CLAUDE_REPONSES;
       const table = JSON.parse(fs.readFileSync(fichierReponses, 'utf8'));
       let r = table[niveau];
-      if (Array.isArray(r) && r.length && r.every((x) => x && typeof x === 'object' && 'si' in x && 'reponse' in x)) {
-        // Appels parallèles d'un même niveau : { si: "texte du prompt", reponse } ; la première entrée dont le texte figure dans le prompt gagne.
-        r = r.find((x) => t.includes(x.si))?.reponse;
+      if (Array.isArray(r) && r.length && r.every((x) => x && typeof x === 'object' && ('si' in x || 'modele' in x) && 'reponse' in x)) {
+        // Appels parallèles d'un même niveau : { si: "texte du prompt", modele: "sonnet", reponse } ; la première entrée dont le texte
+        // figure dans le prompt et dont le modèle (--model) correspond gagne (« si » et « modele » sont facultatifs, l'un des deux au moins).
+        r = r.find((x) => (x.si === undefined || t.includes(x.si)) && (x.modele === undefined || x.modele === modele))?.reponse;
       } else if (Array.isArray(r)) {
         // Compteur atomique (un fichier créé par appel) : indépendant de l'ordre d'arrivée des processus.
         let n = 0;

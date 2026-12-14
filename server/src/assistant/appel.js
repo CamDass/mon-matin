@@ -5,6 +5,21 @@ import { lireParametre } from '../db.js';
 import { valider } from './schema.js';
 
 export const MODELE_DEFAUT = 'haiku';
+/** Modèles proposés dans Réglages (tout autre nom valide enregistré en base reste accepté). */
+export const MODELES_CHOIX = ['haiku', 'sonnet', 'opus'];
+/** Réglages `assistant.<clé>` de la table parametres : niveaux 1 et 2, escalade vers un modèle plus fort, routeur (niveau 0). */
+export const MODELES_DEFAUT = { modele: MODELE_DEFAUT, modele_escalade: 'sonnet', modele_routeur: 'sonnet' };
+const NOM_MODELE = /^[\w.\-[\]]{1,60}$/;
+
+/** { modele, modele_escalade, modele_routeur } effectifs, relus à chaque appel. */
+export function lireModeles(db) {
+  const r = {};
+  for (const [cle, defaut] of Object.entries(MODELES_DEFAUT)) {
+    const m = lireParametre(db, `assistant.${cle}`, null);
+    r[cle] = typeof m === 'string' && NOM_MODELE.test(m) ? m : defaut;
+  }
+  return r;
+}
 
 const raccourci = (s, n = 120) => (String(s).length > n ? `${String(s).slice(0, n - 1)}…` : String(s));
 
@@ -40,17 +55,14 @@ export function lireReponse(sortie) {
 }
 
 /**
- * Fabrique la fonction d'appel : `appeler(niveau, prompt, schema)` → objet validé.
- * Le modèle se règle avec le paramètre `assistant.modele` (défaut « haiku »).
+ * Fabrique la fonction d'appel : `appeler(niveau, prompt, schema, { modele })` → objet validé.
+ * Sans `modele`, le paramètre `assistant.modele` (défaut « haiku ») ; voir lireModeles pour l'escalade et le routeur.
  */
 export function creerAppel({ db, config, reglages }) {
   const delaiMs = config.delaiAssistantMs ?? 90_000;
-  const modele = () => {
-    const m = lireParametre(db, 'assistant.modele', null);
-    return typeof m === 'string' && /^[\w.\-[\]]{1,60}$/.test(m) ? m : MODELE_DEFAUT;
-  };
-  return async function appeler(niveau, prompt, schema) {
-    const args = ['-p', '--output-format', 'json', '--model', modele(), '--max-turns', '1',
+  return async function appeler(niveau, prompt, schema, { modele } = {}) {
+    const choisi = typeof modele === 'string' && NOM_MODELE.test(modele) ? modele : lireModeles(db).modele;
+    const args = ['-p', '--output-format', 'json', '--model', choisi, '--max-turns', '1',
       '--tools', '', '--permission-mode', 'dontAsk', '--no-session-persistence'];
     const r = await executer(config.claudeBin, args, {
       env: envClaude(reglages.claude(), process.env), cwd: config.dossierDonnees, delaiMs, entree: prompt,

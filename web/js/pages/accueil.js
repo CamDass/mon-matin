@@ -411,7 +411,7 @@ export async function afficher(ctx) {
       ];
     }
     // Actions groupées par domaine (agenda, tâches, vacances), dans l'ordre de la note.
-    const NOMS = { agenda: 'Agenda', taches: 'Tâches', vacances: 'Vacances' };
+    const NOMS = { agenda: 'Agenda', taches: 'Tâches', projets: 'Projets', vacances: 'Vacances' };
     const domaines = [...new Set(suivi.actions.map((a) => a.domaine || ''))];
     const groupe = (dom) => [
       domaines.length > 1 && NOMS[dom] ? h('p', { class: 'acc-assist-ligne discret' }, NOMS[dom]) : null,

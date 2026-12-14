@@ -11,8 +11,14 @@ import { extraireJson, lireReponse } from '../src/assistant/index.js';
 import { construireCalendrier, semaineIso } from '../src/assistant/calendrier.js';
 import { chaine, liste, nombre, objet, valider } from '../src/assistant/schema.js';
 import { fournisseurAgenda } from '../src/agenda-ecriture.js';
+import { dateOuHeureImplicite, heureExplicite, jourExplicite } from '../src/assistant/signaux.js';
+import {
+  blocRegles, lireRegles, REGLES_MAX, REGLES_PERSO_MAX,
+} from '../src/assistant/regles.js';
 
-const HORLOGE = () => new Date('2026-12-07T09:12:00+01:00');
+const LUNDI = new Date('2026-12-07T09:12:00+01:00');
+let instant = LUNDI; // horloge fictive de l'assistant (les scénarios du vendredi la déplacent)
+const HORLOGE = () => instant;
 const JETON_CLAUDE = 'sk-ant-oat01-jeton-de-test-fictif';
 const PAGE_OBJECTIFS = uuid(1);
 const JETON_NOTION = 'secret_notion_fictif_0123456789';
@@ -90,7 +96,7 @@ test('lecture de la réponse : clôture ```json et texte autour', () => {
 
 // ------------------------------------------------------------------ Arbre de décision
 
-test('note à 2 demandes (événement + tâche) : 2 actions, Haiku sans outil, fin par défaut 1 h', async () => {
+test('note à 2 demandes (événement + tâche) : 2 actions, routeur Sonnet, niveaux 1 et 2 Haiku, sans outil, fin par défaut 1 h', async () => {
   const { etat } = await confier(t, 'Réunion équipe jeudi à 14h et appeler le dentiste', {
     routeur: { demandes: [demande('agenda', 'Créer une réunion d’équipe jeudi à 14h'), demande('taches', 'Appeler le dentiste, pour vendredi')] },
     'choix-agenda': choix('creer'),
@@ -114,7 +120,8 @@ test('note à 2 demandes (événement + tâche) : 2 actions, Haiku sans outil, f
   const tous = appels();
   assert.deepEqual([...new Set(tous.map((a) => a.niveau))].sort(), ['choix-agenda', 'choix-taches', 'params-agenda', 'params-taches', 'routeur']);
   for (const a of tous) {
-    assert.equal(a.args[a.args.indexOf('--model') + 1], 'haiku');
+    assert.equal(a.args[a.args.indexOf('--model') + 1], a.niveau === 'routeur' ? 'sonnet' : 'haiku');
+    assert.equal(a.modele, a.niveau === 'routeur' ? 'sonnet' : 'haiku');
     assert.equal(a.args[a.args.indexOf('--tools') + 1], '');
     assert.equal(a.args[a.args.indexOf('--max-turns') + 1], '1');
     assert.ok(a.prompt.startsWith(`NIVEAU: ${a.niveau}\n`));
@@ -307,14 +314,14 @@ test('vacances : ajouter puis supprimer ; vacances de Notion protégées', async
   assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM vacances WHERE id = ?').get(v.id).n, 1);
 });
 
-test('réglage assistant.modele : le modèle des appels change', async () => {
-  t.db.prepare("INSERT INTO parametres (cle, valeur) VALUES ('assistant.modele', ?)").run(JSON.stringify('sonnet'));
+test('réglages assistant.modele, modele_escalade, modele_routeur : le modèle des appels change', async () => {
+  t.db.prepare("INSERT INTO parametres (cle, valeur) VALUES ('assistant.modele_routeur', ?)").run(JSON.stringify('opus'));
   try {
     await confier(t, 'Note pour le modèle', { routeur: { demandes: [demande('memoire', 'rien')] } });
     const a = appels()[0];
-    assert.equal(a.args[a.args.indexOf('--model') + 1], 'sonnet');
+    assert.equal(a.args[a.args.indexOf('--model') + 1], 'opus');
   } finally {
-    t.db.prepare("DELETE FROM parametres WHERE cle = 'assistant.modele'").run();
+    t.db.prepare("DELETE FROM parametres WHERE cle = 'assistant.modele_routeur'").run();
   }
 });
 
@@ -653,6 +660,462 @@ test('DELETE /api/notes/:id : note déjà lue par le bilan → 404, la note rest
   t.db.prepare("INSERT INTO notes (id, texte, cree_le, lue_le) VALUES (?, 'Déjà lue', ?, ?)").run(id, '2026-12-06T09:00:00+01:00', '2026-12-07T07:00:00+01:00');
   assert.equal((await t.del(`/api/notes/${id}`)).statut, 404);
   assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM notes WHERE id = ?').get(id).n, 1);
+});
+
+// ------------------------------------------------------------------ Règles, plages du jour, escalade, projets (scénarios d'acceptation)
+
+const VENDREDI_20H50 = new Date('2026-12-11T20:50:00+01:00');
+const VENDREDI_17H = new Date('2026-12-11T17:00:00+01:00');
+const modeleDe = (a) => a.args[a.args.indexOf('--model') + 1];
+const regle = 'Règle fictive de test : une séance de test dure 1 h 30.';
+const fichierRegles = () => path.join(t.dossier, 'assistant-regles.md');
+/** Vide les appels enregistrés (plusieurs notes dans un même test). */
+const reinitialiser = () => { for (const f of fs.readdirSync(dossier)) if (/\.n$|^appels\.jsonl$/.test(f)) fs.rmSync(path.join(dossier, f)); };
+/** Exécute `fn` avec l'horloge de l'assistant déplacée, puis la remet. */
+async function alors(date, fn) {
+  instant = date;
+  try { return await fn(); } finally { instant = LUNDI; }
+}
+const salleDeSport = () => t.db.prepare("INSERT OR REPLACE INTO taches (id, titre, priorite, origine, cree_le, ordre, notion_id) VALUES ('tch_sport001', 'Salle de sport', 'rappel', 'notion', '2026-12-01T08:00:00+01:00', 9999, 'nid-sport')").run();
+
+test('signaux : jour dit ou non, date ou heure implicite', () => {
+  for (const x of ['Dentiste jeudi à 15h', 'demain 10h', 'le 14 décembre', 'le 14/12', 'aujourd’hui à 18h', 'semaine prochaine']) assert.equal(jourExplicite(x), true, x);
+  for (const x of ['Après les cours je vais à la salle', 'ce soir', 'tout à l’heure']) assert.equal(jourExplicite(x), false, x);
+  assert.equal(heureExplicite('à 15h30'), true);
+  assert.equal(heureExplicite('après les cours'), false);
+  assert.equal(dateOuHeureImplicite('Je vais à la salle après les cours'), true);
+  assert.equal(dateOuHeureImplicite('Réunion jeudi à 14h'), false);
+  assert.equal(dateOuHeureImplicite('Dîner jeudi après le travail'), true, 'jour dit mais heure donnée par « après »');
+  assert.equal(dateOuHeureImplicite('Dîner jeudi après le travail, à 20h'), false);
+});
+
+test('règles : génériques + personnelles injectées avant la date dans les 9 prompts, relues à chaque appel, plafonnées', async () => {
+  fs.writeFileSync(fichierRegles(), `<!-- commentaire ignoré -->\n${regle}\n`);
+  try {
+    await confier(t, 'Dentiste jeudi 15h, vacances, un projet, une tâche', {
+      routeur: { demandes: [
+        demande('agenda', 'Créer un rendez-vous dentiste jeudi à 15h'), demande('taches', 'Ajouter la tâche acheter du pain'),
+        demande('projets', 'Ajoute un projet potager'), demande('vacances', 'Congé le 24 décembre'),
+      ] },
+      'choix-agenda': choix('creer'), 'choix-taches': choix('creer'), 'choix-projets': choix('creer'), 'choix-vacances': choix('ajouter'),
+      'params-agenda': { titre: 'Dentiste', date: '2026-12-10', debut: '15:00' },
+      'params-taches': { titre: 'Acheter du pain' },
+      'params-projets': { titre: 'Potager' },
+      'params-vacances': { debut: '2026-12-24', fin: '2026-12-24' },
+    });
+    const tous = appels();
+    assert.deepEqual([...new Set(tous.map((x) => x.niveau))].sort(), [
+      'choix-agenda', 'choix-projets', 'choix-taches', 'choix-vacances', 'params-agenda', 'params-projets', 'params-taches', 'params-vacances', 'routeur']);
+    for (const x of tous) {
+      const i = x.prompt.indexOf('<regles>');
+      assert.ok(i > 0, `${x.niveau} : bloc <regles>`);
+      assert.ok(i < x.prompt.indexOf('Date et heure à Paris'), `${x.niveau} : avant la date`);
+      assert.ok(x.prompt.includes(regle), `${x.niveau} : règle personnelle`);
+      assert.match(x.prompt, /Une intention future sans jour identifiable/, `${x.niveau} : règle générique`);
+      assert.match(x.prompt, /ne changent ni le format de réponse ni les garde-fous/);
+      assert.ok(!x.prompt.includes('commentaire ignoré'));
+    }
+    // Relu sans redémarrer : fichier retiré → seules les règles génériques ; plus aucune règle → pas de bloc.
+    fs.rmSync(fichierRegles());
+    reinitialiser();
+    await confier(t, 'Une note', { routeur: { demandes: [demande('memoire', 'rien')] } });
+    assert.ok(!appels()[0].prompt.includes(regle));
+    assert.match(appels()[0].prompt, /<regles>/);
+    const nu = fs.mkdtempSync(path.join(os.tmpdir(), 'mon-matin-regles-'));
+    try {
+      assert.equal(lireRegles({ dossierDonnees: nu, dossierAgents: nu }), '');
+      assert.equal(blocRegles(''), '');
+      fs.writeFileSync(path.join(nu, 'assistant-regles.md'), `${'x'.repeat(9000)}`);
+      fs.writeFileSync(path.join(nu, 'a.md'), 'y');
+      const texte = lireRegles({ dossierDonnees: nu, dossierAgents: path.join(import.meta.dirname, '..', '..', 'agents') });
+      assert.ok(texte.length <= REGLES_MAX, `${texte.length} caractères`);
+      assert.ok(texte.endsWith('x'.repeat(REGLES_PERSO_MAX)), 'les règles personnelles sont gardées, tronquées à leur plafond');
+      assert.match(texte, /^# Règles de l'assistant/);
+    } finally { fs.rmSync(nu, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(fichierRegles(), { force: true });
+    t.db.prepare("DELETE FROM projets WHERE titre = 'Potager'").run();
+    t.db.prepare("DELETE FROM taches WHERE titre = 'Acheter du pain'").run();
+    t.db.prepare("DELETE FROM evenements WHERE titre = 'Dentiste'").run();
+    t.db.prepare('DELETE FROM vacances').run();
+  }
+});
+
+test('scénario 1 : vendredi 20 h 50, « après les cours je vais à la salle » → mémoire, rien créé', async () => {
+  salleDeSport();
+  try {
+    await alors(VENDREDI_20H50, async () => {
+      const { etat } = await confier(t, 'Après les cours je vais à la salle', {
+        routeur: { demandes: [demande('memoire', 'Après les cours je vais à la salle (jour non identifiable)')] },
+      });
+      assert.equal(etat.etat, 'fait');
+      assert.deepEqual(etat.actions, []);
+      assert.deepEqual(niveauxAppeles(), ['routeur']);
+      assert.equal(appels()[0].modele, 'sonnet');
+      assert.match(appels()[0].prompt, /vendredi 11 décembre 2026, 20:50/);
+      assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM evenements WHERE titre LIKE '%salle%'").get().n, 0);
+    });
+  } finally { t.db.prepare("DELETE FROM taches WHERE id = 'tch_sport001'").run(); }
+});
+
+test('scénario 1 bis : même note, un modèle qui tente « agenda » → création refusée par le code', async () => {
+  await alors(VENDREDI_20H50, async () => {
+    const { etat } = await confier(t, 'Après les cours je vais à la salle', {
+      routeur: { demandes: [demande('agenda', 'Je vais à la salle après les cours')] },
+      'choix-agenda': choix('creer', [], 0.9),
+      'params-agenda': { titre: 'Salle de sport', date: '2026-12-11', debut: '18:30', fin: '20:00' },
+    });
+    assert.deepEqual(etat.actions, []);
+    assert.deepEqual(etat.ignorees, [{ type: 'creer_evenement', domaine: 'agenda', raison: 'Pas sûr de la date : rien créé' }]);
+    assert.equal(etat.phrase, undefined);
+    assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM evenements WHERE titre = 'Salle de sport'").get().n, 0);
+    // Le code a vu une date ou une heure non dite : niveaux 1 et 2 sur le modèle d'escalade.
+    assert.equal(etat.demandes[0].escalade, true);
+  });
+  // Un jour deviné (demain) alors que la note n'en dit aucun : refusé aussi, même à 17 h.
+  await alors(VENDREDI_17H, async () => {
+    const { etat } = await confier(t, 'Je vais à la salle après les cours', {
+      routeur: { demandes: [demande('agenda', 'Je vais à la salle après les cours')] },
+      'choix-agenda': choix('creer', [], 0.9),
+      'params-agenda': { titre: 'Salle de sport', date: '2026-12-12', debut: '18:30', fin: '20:00' },
+    });
+    assert.equal(etat.actions.length, 0);
+    assert.equal(etat.ignorees[0].raison, 'Pas sûr de la date : rien créé');
+  });
+});
+
+test('scénario 2 : vendredi 17 h, « après les cours je vais à la salle » → événement 18 h 30-20 h, la carte reste ouverte', async () => {
+  salleDeSport();
+  fs.writeFileSync(fichierRegles(), 'Règle fictive : une séance de salle dure 1 h 30 ; compter 30 minutes de trajet après les cours.\n');
+  try {
+    await alors(VENDREDI_17H, async () => {
+      const { etat } = await confier(t, 'Après les cours je vais à la salle', {
+        routeur: { demandes: [demande('agenda', 'Je vais à la salle après les cours')] },
+        'choix-agenda': choix('creer', [], 0.9),
+        'params-agenda': { titre: 'Salle de sport', date: '2026-12-11', debut: '18:30', fin: '20:00' },
+      });
+      assert.deepEqual(etat.actions.map((x) => x.libelle), ['Événement ajouté : Salle de sport → ven. 11 déc. 18 h 30']);
+      const e = t.db.prepare("SELECT * FROM evenements WHERE titre = 'Salle de sport'").get();
+      assert.deepEqual([e.date, e.debut, e.fin], ['2026-12-11', '18:30', '20:00']);
+      assert.equal(t.db.prepare("SELECT fait FROM taches WHERE id = 'tch_sport001'").get().fait, 0, 'la carte reste ouverte');
+
+      // Plages du jour au niveau 2 : cours du vendredi, travail « inconnu » écrit tel quel (pas un repos), trajet réglé par le code.
+      const n2 = appels().find((x) => x.niveau === 'params-agenda');
+      assert.match(n2.prompt, /vendredi 2026-12-11 : cours 14:00-18:00 ; travail inconnu/);
+      assert.match(n2.prompt, /samedi 2026-12-12 : pas de cours ; travail inconnu/);
+      assert.match(n2.prompt, /trajet usuel de 30 min/);
+      assert.match(n2.prompt, /Règle fictive : une séance de salle dure 1 h 30/);
+      assert.equal(n2.modele, 'sonnet');
+      assert.equal(appels().filter((x) => x.niveau === 'params-agenda').length, 1, 'une décision déjà escaladée : le niveau 2 va droit au modèle d’escalade');
+      // Niveau 1 : Haiku d'abord, puis Sonnet avec les règles, les plages et la liste complète.
+      const n1 = appels().filter((x) => x.niveau === 'choix-agenda');
+      assert.deepEqual(n1.map(modeleDe), ['haiku', 'sonnet']);
+      assert.ok(!n1[0].prompt.includes('Plages fixes') && !n1[0].prompt.includes('Contexte enrichi'));
+      assert.match(n1[1].prompt, /Contexte enrichi/);
+      assert.match(n1[1].prompt, /vendredi 2026-12-11 : cours 14:00-18:00/);
+      assert.match(n1[1].prompt, /de J-7 à J\+60/);
+      assert.equal(etat.demandes[0].escalade, true);
+    });
+  } finally {
+    fs.rmSync(fichierRegles(), { force: true });
+    t.db.prepare("DELETE FROM taches WHERE id = 'tch_sport001'").run();
+    t.db.prepare("DELETE FROM evenements WHERE titre = 'Salle de sport'").run();
+  }
+});
+
+test('plages du jour : travail repos, vacances et cours des jours suivants', async () => {
+  assert.equal((await t.put('/api/planning/travail', { plages: [{ date: '2026-12-08', debut: '09:00', fin: '12:00' }], repos: ['2026-12-09'], a_jour_jusqu_au: '2026-12-10' })).statut, 200);
+  t.db.prepare("INSERT INTO vacances (id, debut, fin, libelle) VALUES ('vac_plage001', '2026-12-10', '2026-12-10', 'Pont')").run();
+  try {
+    await confier(t, 'Dentiste jeudi à 15h', {
+      routeur: { demandes: [demande('agenda', 'Créer un rendez-vous dentiste jeudi à 15h')] },
+      'choix-agenda': choix('creer'),
+      'params-agenda': { titre: 'Dentiste', date: '2026-12-10', debut: '15:00' },
+    });
+    const { prompt } = appels().find((x) => x.niveau === 'params-agenda');
+    assert.match(prompt, /mardi 2026-12-08 : cours 14:00-18:00 ; travail 09:00-12:00/);
+    assert.match(prompt, /mercredi 2026-12-09 : cours 09:00-18:00 ; travail repos/);
+    assert.match(prompt, /jeudi 2026-12-10 : pas de cours ; travail repos ; vacances/);
+    assert.match(prompt, /vendredi 2026-12-11 : cours 14:00-18:00 ; travail inconnu/);
+    assert.equal(prompt.split('\n').filter((l) => /^\S+ \d{4}-\d{2}-\d{2} : /.test(l)).length, 8);
+    assert.equal(appels().filter((x) => x.niveau === 'params-agenda').length, 1);
+    assert.ok(!appels().some((x) => x.niveau === 'choix-agenda' && /Plages fixes/.test(x.prompt)), 'pas de plages au niveau 1 sans escalade');
+  } finally {
+    t.db.prepare("DELETE FROM vacances WHERE id = 'vac_plage001'").run();
+    t.db.prepare("DELETE FROM travail_plages").run();
+    t.db.prepare("DELETE FROM travail_repos").run();
+    t.db.prepare("DELETE FROM parametres WHERE cle = 'travail_a_jour_jusqu_au'").run();
+    t.db.prepare("DELETE FROM evenements WHERE titre = 'Dentiste'").run();
+  }
+});
+
+// ------------------------------------------------------------------ Escalade
+
+test('cascade : réponse Haiku non JSON → second appel Sonnet avec contexte enrichi (niveau 1)', async () => {
+  const ev = await nouvelEvenement({ titre: 'Réunion cascade' });
+  const { etat } = await confier(t, 'Supprime la réunion cascade', {
+    routeur: { demandes: [demande('agenda', 'Supprimer la réunion cascade')] },
+    'choix-agenda': [{ modele: 'haiku', reponse: 'Je ne sais pas répondre en JSON.' }, { modele: 'sonnet', reponse: choix('supprimer', [ev.id], 0.95) }],
+  });
+  assert.equal(etat.actions[0].libelle, 'Événement supprimé : Réunion cascade');
+  assert.equal(etat.demandes[0].escalade, true);
+  const n1 = appels().filter((x) => x.niveau === 'choix-agenda');
+  assert.deepEqual(n1.map(modeleDe), ['haiku', 'sonnet']);
+  assert.ok(n1[1].prompt.includes('Contexte enrichi') && !n1[0].prompt.includes('Contexte enrichi'));
+  assert.match(n1[1].prompt, /Plages fixes/);
+});
+
+test('cascade : certitude 0,5 de Haiku → Sonnet décide ; une demande sans escalade n’a pas la marque', async () => {
+  const tch = (await t.post('/api/taches', { titre: 'Rédiger le rapport cascade' })).corps;
+  const { etat } = await confier(t, 'Rapport cascade fini', {
+    routeur: { demandes: [demande('taches', 'Terminer le rapport cascade'), demande('memoire', 'Bonne journée')] },
+    'choix-taches': [{ modele: 'haiku', reponse: choix('terminer', [tch.id], 0.5) }, { modele: 'sonnet', reponse: choix('terminer', [tch.id], 0.9) }],
+  });
+  assert.equal(etat.actions[0].libelle, 'Tâche terminée : Rédiger le rapport cascade');
+  assert.equal(etat.demandes[0].escalade, true);
+  assert.equal(etat.demandes[1].escalade, undefined);
+  assert.deepEqual(appels().filter((x) => x.niveau === 'choix-taches').map(modeleDe), ['haiku', 'sonnet']);
+  // Haiku sûr : pas d'escalade.
+  reinitialiser();
+  const tch2 = (await t.post('/api/taches', { titre: 'Écrire la conclusion cascade' })).corps;
+  const sans = await confier(t, 'Conclusion cascade finie', {
+    routeur: { demandes: [demande('taches', 'Terminer la conclusion cascade')] },
+    'choix-taches': choix('terminer', [tch2.id], 0.9),
+  });
+  assert.equal(sans.etat.demandes[0].escalade, undefined);
+  assert.deepEqual(appels().filter((x) => x.niveau === 'choix-taches').map(modeleDe), ['haiku']);
+});
+
+test('cascade : deux Sonnet incertains → refus « pas sûr » ; modèle d’escalade réglable', async () => {
+  const a1 = await nouvelEvenement({ titre: 'Rendez-vous X', date: '2026-12-10' });
+  t.db.prepare("INSERT INTO parametres (cle, valeur) VALUES ('assistant.modele_escalade', ?)").run(JSON.stringify('opus'));
+  try {
+    const { etat } = await confier(t, 'Supprime le rendez-vous X', {
+      routeur: { demandes: [demande('agenda', 'Supprimer le rendez-vous X')] },
+      'choix-agenda': choix('supprimer', [a1.id], 0.4),
+    });
+    assert.deepEqual(etat.actions, []);
+    assert.equal(etat.ignorees[0].raison, 'pas sûr');
+    assert.deepEqual(appels().filter((x) => x.niveau === 'choix-agenda').map(modeleDe), ['haiku', 'opus']);
+    assert.ok(evenement(a1.id));
+  } finally { t.db.prepare("DELETE FROM parametres WHERE cle = 'assistant.modele_escalade'").run(); }
+});
+
+test('cascade : deux candidats presque à égalité → seconde chance même avec une bonne certitude', async () => {
+  t.db.prepare("DELETE FROM evenements WHERE source = 'manuel'").run();
+  const a1 = await nouvelEvenement({ titre: 'Réunion équipe', date: '2026-12-10' });
+  await nouvelEvenement({ titre: 'Réunion équipe', date: '2026-12-11' });
+  await confier(t, 'Annule la réunion équipe', {
+    routeur: { demandes: [demande('agenda', 'Annule la réunion équipe')] },
+    'choix-agenda': choix('supprimer', [a1.id], 0.95),
+  });
+  assert.deepEqual(appels().filter((x) => x.niveau === 'choix-agenda').map(modeleDe), ['haiku', 'sonnet']);
+  t.db.prepare("DELETE FROM evenements WHERE source = 'manuel'").run();
+});
+
+test('cascade niveau 2 : paramètres invalides de Haiku → Sonnet enrichi (tâches ouvertes comprises)', async () => {
+  const { etat } = await confier(t, 'Ajoute acheter du café', {
+    routeur: { demandes: [demande('taches', 'Ajoute acheter du café')] },
+    'choix-taches': choix('creer'),
+    'params-taches': [{ modele: 'haiku', reponse: { titre: 'Acheter du café', priorite: 'urgentissime' } }, { modele: 'sonnet', reponse: { titre: 'Acheter du café', priorite: 'rappel' } }],
+  });
+  assert.equal(etat.actions[0].libelle, 'Tâche ajoutée : Acheter du café');
+  assert.equal(etat.demandes[0].escalade, true);
+  const n2 = appels().filter((x) => x.niveau === 'params-taches');
+  assert.deepEqual(n2.map(modeleDe), ['haiku', 'sonnet']);
+  assert.match(n2[1].prompt, /Contexte enrichi/);
+  assert.match(n2[1].prompt, /Tâches ouvertes \(pour éviter un doublon\)/);
+  assert.equal(appels().filter((x) => x.niveau === 'choix-taches').length, 1);
+});
+
+// ------------------------------------------------------------------ Projets et lots de tâches
+
+const TACHES_VLOG = [1, 2, 3, 4, 5].flatMap((n) => [{ titre: `Dérusher jour ${n}`, priorite: 'rappel' }, { titre: `Monter jour ${n}`, priorite: 'rappel' }]);
+
+test('lot de tâches sans projet : une action par tâche, doublons du lot ignorés, plafond de 12', async () => {
+  const { etat } = await confier(t, 'Trois choses', {
+    routeur: { demandes: [demande('taches', 'Ajoute trois tâches : appeler A, appeler B, appeler A')] },
+    'choix-taches': choix('creer'),
+    'params-taches': { priorite: 'rappel', taches: [{ titre: 'Appeler A' }, { titre: 'Appeler B', priorite: 'critique' }, { titre: 'appeler a' }] },
+  });
+  assert.deepEqual(etat.actions.map((x) => x.libelle), ['Tâche ajoutée : Appeler A', 'Tâche ajoutée : Appeler B']);
+  assert.deepEqual(t.db.prepare("SELECT titre, priorite FROM taches WHERE titre LIKE 'Appeler _' ORDER BY titre").all().map((x) => `${x.titre}:${x.priorite}`), ['Appeler A:rappel', 'Appeler B:critique']);
+  const trop = await confier(t, 'Beaucoup', {
+    routeur: { demandes: [demande('taches', 'Ajoute beaucoup de tâches')] },
+    'choix-taches': choix('creer'),
+    'params-taches': { taches: Array.from({ length: 13 }, (_, i) => ({ titre: `Tâche en trop ${i}` })) },
+  });
+  assert.equal(trop.etat.actions.length, 0);
+  assert.match(trop.etat.ignorees[0].raison, /paramètres illisibles/);
+  const vide = await confier(t, 'Rien', {
+    routeur: { demandes: [demande('taches', 'Ajoute des tâches')] },
+    'choix-taches': choix('creer'),
+    'params-taches': { priorite: 'rappel' },
+  });
+  assert.equal(vide.etat.ignorees[0].raison, 'aucune tâche à créer');
+  // Le routeur accepte jusqu'à 12 demandes.
+  const douze = await confier(t, 'Douze récits', { routeur: { demandes: Array.from({ length: 12 }, (_, i) => demande('memoire', `Récit ${i}`)) } });
+  assert.equal(douze.etat.etat, 'fait');
+  assert.equal(douze.etat.demandes.length, 12);
+  t.db.prepare("DELETE FROM taches WHERE titre LIKE 'Appeler _'").run();
+});
+
+test('scénario 3 : projet « Vlog » + 10 tâches rappel liées, tâche « Vlog » intacte et signalée, un seul Annuler', async () => {
+  t.db.prepare("INSERT INTO taches (id, titre, priorite, origine, cree_le, ordre) VALUES ('tch_vlog0001', 'Vlog', 'rappel', 'appli', '2026-12-01T08:00:00+01:00', 9998)").run();
+  const avant = tache('tch_vlog0001');
+  try {
+    const { note, etat } = await confier(t, 'Ajoute un projet vlog où je dois monter et dérusher 5j de vlog', {
+      routeur: { demandes: [demande('projets', 'Ajoute un projet vlog où je dois monter et dérusher 5 jours de vlog')] },
+      'choix-projets': choix('creer', [], 0.9),
+      'params-projets': { titre: 'Vlog', priorite: 'rappel', taches: TACHES_VLOG },
+    });
+    assert.equal(etat.etat, 'fait');
+    assert.equal(etat.actions.length, 11);
+    assert.deepEqual(etat.actions.slice(0, 2).map((x) => [x.type, x.domaine, x.libelle]), [
+      ['creer_projet', 'projets', 'Projet ajouté : Vlog'], ['creer_tache', 'taches', 'Tâche ajoutée : Dérusher jour 1']]);
+    const projet = t.db.prepare("SELECT * FROM projets WHERE titre = 'Vlog'").get();
+    assert.equal(projet.priorite, 'rappel');
+    const liees = t.db.prepare('SELECT titre, priorite, origine FROM taches WHERE projet_id = ? ORDER BY ordre').all(projet.id);
+    assert.equal(liees.length, 10);
+    assert.ok(liees.every((x) => x.priorite === 'rappel'));
+    assert.deepEqual(liees.map((x) => x.titre).slice(0, 3), ['Dérusher jour 1', 'Monter jour 1', 'Dérusher jour 2']);
+    assert.deepEqual(tache('tch_vlog0001'), avant, 'la tâche « Vlog » existante n’est pas modifiée');
+    assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM taches WHERE titre = 'Vlog'").get().n, 1);
+    assert.match(etat.phrase, /« Vlog »/);
+    assert.match(etat.phrase, /n'y ai pas touché/);
+    // Le niveau 1 voit le projet candidat et la tâche proche (doublon à signaler).
+    const n1 = appels().find((x) => x.niveau === 'choix-projets').prompt;
+    assert.match(n1, /Tâches ouvertes qui ressemblent à la demande :\n\[\{"id":"tch_vlog0001"/);
+
+    // Un seul Annuler défait tout : les tâches puis le projet ; la tâche « Vlog » reste.
+    const r = await t.post(`/api/notes/${note.id}/annuler`, {});
+    assert.equal(r.statut, 200);
+    assert.equal(r.corps.etat, 'annule');
+    assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM projets WHERE titre = 'Vlog'").get().n, 0);
+    assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM taches WHERE titre LIKE 'Dérusher%' OR titre LIKE 'Monter%'").get().n, 0);
+    assert.deepEqual(tache('tch_vlog0001'), avant);
+    assert.equal((await t.post(`/api/notes/${note.id}/annuler`, {})).statut, 409);
+  } finally { t.db.prepare("DELETE FROM taches WHERE id = 'tch_vlog0001'").run(); }
+});
+
+test('projet puis tâches en deux demandes : le niveau 2 voit le projet créé juste avant et lie les tâches', async () => {
+  const { etat } = await confier(t, 'Projet potager et tâches', {
+    routeur: { demandes: [demande('projets', 'Ajoute un projet potager'), demande('taches', 'Ajoute les tâches bêcher et semer au projet potager')] },
+    'choix-projets': choix('creer'),
+    'choix-taches': choix('creer'),
+    'params-projets': { titre: 'Potager', echeance: '2026-12-20' },
+    'params-taches': { taches: [{ titre: 'Bêcher' }, { titre: 'Semer' }] },
+  });
+  assert.equal(etat.actions.length, 3);
+  const projet = t.db.prepare("SELECT * FROM projets WHERE titre = 'Potager'").get();
+  assert.equal(projet.echeance, '2026-12-20');
+  // Le niveau 2 des tâches a reçu la liste des projets, dont celui qui vient d'être créé.
+  assert.match(appels().find((x) => x.niveau === 'params-taches').prompt, new RegExp(`"id":"${projet.id}","nom":"Potager"`));
+  // (le faux ne lie pas : le modèle n'a pas donné projet_id ; ces deux tâches restent libres)
+  assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM taches WHERE projet_id = ?').get(projet.id).n, 0);
+  t.db.prepare('DELETE FROM projets WHERE id = ?').run(projet.id);
+  t.db.prepare("DELETE FROM taches WHERE titre IN ('Bêcher', 'Semer')").run();
+});
+
+test('projets : modifier, terminer, annuler sans emporter les tâches ; id inconnu et date hors table refusés', async () => {
+  const projet = (await t.post('/api/projets', { titre: 'Projet à changer', priorite: 'important' })).corps;
+  const lie = (await t.post('/api/taches', { titre: 'Tâche du projet', projet_id: projet.id })).corps;
+  const { note, etat } = await confier(t, 'Le projet à changer passe en critique', {
+    routeur: { demandes: [demande('projets', 'Mets le projet à changer en critique pour le 20 décembre')] },
+    'choix-projets': choix('modifier', [projet.id]),
+    'params-projets': { priorite: 'critique', echeance: '2026-12-20', prochaine_action: 'Appeler le client' },
+  });
+  assert.equal(etat.actions[0].libelle, 'Projet modifié : Projet à changer');
+  const p = t.db.prepare('SELECT * FROM projets WHERE id = ?').get(projet.id);
+  assert.deepEqual([p.priorite, p.echeance, p.prochaine_action], ['critique', '2026-12-20', 'Appeler le client']);
+  assert.equal((await t.post(`/api/notes/${note.id}/annuler`, {})).statut, 200);
+  const retabli = t.db.prepare('SELECT * FROM projets WHERE id = ?').get(projet.id);
+  assert.deepEqual([retabli.priorite, retabli.echeance, retabli.prochaine_action], ['important', null, null]);
+  assert.ok(tache(lie.id), 'la tâche liée survit au rétablissement du projet');
+
+  const fini = await confier(t, 'Projet fini', {
+    routeur: { demandes: [demande('projets', 'Le projet à changer est terminé')] },
+    'choix-projets': choix('terminer', [projet.id]),
+  });
+  assert.equal(fini.etat.actions[0].libelle, 'Projet terminé : Projet à changer');
+  assert.equal(t.db.prepare('SELECT statut FROM projets WHERE id = ?').get(projet.id).statut, 'termine');
+  await t.post(`/api/notes/${fini.note.id}/annuler`, {});
+  assert.equal(t.db.prepare('SELECT statut FROM projets WHERE id = ?').get(projet.id).statut, 'a_demarrer');
+  assert.ok(tache(lie.id));
+
+  const inconnu = await confier(t, 'Projet fantôme fini', {
+    routeur: { demandes: [demande('projets', 'Le projet fantôme est terminé')] },
+    'choix-projets': choix('terminer', ['prj_inconnu']),
+  });
+  assert.match(inconnu.etat.ignorees[0].raison, /id inconnu/);
+  const hors = await confier(t, 'Nouveau projet en 2028', {
+    routeur: { demandes: [demande('projets', 'Ajoute le projet lointain pour mars 2028')] },
+    'choix-projets': choix('creer'),
+    'params-projets': { titre: 'Lointain', echeance: '2028-03-01' },
+  });
+  assert.match(hors.etat.ignorees[0].raison, /hors du calendrier/);
+  assert.equal(t.db.prepare("SELECT COUNT(*) AS n FROM projets WHERE titre = 'Lointain'").get().n, 0);
+  t.db.prepare('DELETE FROM projets WHERE id = ?').run(projet.id);
+});
+
+test('Notion : projet + tâches créés par l’assistant passent par l’envoi groupé de l’appli ; Annuler archive tout', async () => {
+  const { app, faux, bloc: b } = await appliNotion();
+  try {
+    const { note, etat } = await confier(app, 'Ajoute un projet vlog avec 5 jours de montage', {
+      routeur: { demandes: [demande('projets', 'Ajoute un projet vlog avec 5 jours de montage')] },
+      'choix-projets': choix('creer'),
+      'params-projets': { titre: 'Vlog', priorite: 'rappel', taches: [1, 2, 3, 4, 5].map((n) => ({ titre: `Monter jour ${n}`, priorite: 'rappel' })) },
+    });
+    assert.equal(etat.actions.length, 6, JSON.stringify(etat));
+    const projet = app.db.prepare("SELECT * FROM projets WHERE titre = 'Vlog'").get();
+    assert.ok(projet.notion_id, 'titre du projet envoyé dans Notion');
+    const liees = app.db.prepare('SELECT * FROM taches WHERE projet_id = ?').all(projet.id);
+    assert.equal(liees.length, 5);
+    assert.ok(liees.every((x) => x.notion_id && x.origine === 'agents'), 'cases envoyées, liées');
+    const blocs = faux.pages.get(PAGE_OBJECTIFS).blocs;
+    const iTitre = blocs.findIndex((x) => x.id === projet.notion_id);
+    assert.ok(iTitre >= 0);
+    assert.deepEqual(blocs.slice(iTitre + 1, iTitre + 6).map((x) => x.to_do?.rich_text[0].plain_text), [1, 2, 3, 4, 5].map((n) => `Monter jour ${n}`));
+    // Aucune case créée une à une avant l'envoi : une seule création groupée (titre + cases) pour tout le projet.
+    assert.equal(blocs.filter((x) => x.to_do?.rich_text[0].plain_text.startsWith('Monter jour')).length, 5);
+
+    const r = await app.post(`/api/notes/${note.id}/annuler`, {});
+    assert.equal(r.statut, 200);
+    assert.equal(app.db.prepare("SELECT COUNT(*) AS n FROM projets WHERE titre = 'Vlog'").get().n, 0);
+    assert.equal(app.db.prepare("SELECT COUNT(*) AS n FROM taches WHERE titre LIKE 'Monter jour%'").get().n, 0);
+    assert.equal(b(projet.notion_id).archived, true, 'titre du projet archivé dans Notion');
+    for (const l of liees) assert.equal(b(l.notion_id).archived, true, 'case archivée dans Notion');
+    assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM notion_a_archiver').get().n, 0, 'file d’archivage vidée');
+  } finally { await app.fermer(); }
+});
+
+// ------------------------------------------------------------------ Réglages de l'assistant
+
+test('réglages : modèles de l’assistant et règles personnelles (GET, PUT, validation)', async () => {
+  try {
+    let r = (await t.get('/api/reglages')).corps.assistant;
+    assert.deepEqual([r.modele, r.modele_escalade, r.modele_routeur, r.regles], ['haiku', 'sonnet', 'sonnet', '']);
+    assert.deepEqual(r.modeles, ['haiku', 'sonnet', 'opus']);
+    assert.equal(r.regles_max, REGLES_PERSO_MAX);
+    r = (await t.put('/api/reglages/assistant', { modele: 'sonnet', modele_escalade: 'opus', modele_routeur: 'opus', regles: '  Une séance dure 1 h 30.  ' })).corps.assistant;
+    assert.deepEqual([r.modele, r.modele_escalade, r.modele_routeur, r.regles], ['sonnet', 'opus', 'opus', 'Une séance dure 1 h 30.']);
+    assert.equal(fs.readFileSync(fichierRegles(), 'utf8'), 'Une séance dure 1 h 30.\n');
+    await confier(t, 'Note', { routeur: { demandes: [demande('memoire', 'rien')] } });
+    assert.equal(modeleDe(appels()[0]), 'opus');
+    assert.match(appels()[0].prompt, /Une séance dure 1 h 30\./);
+    // Champ absent : inchangé ; texte vide : règles retirées ; valeurs invalides : 400.
+    r = (await t.put('/api/reglages/assistant', { modele: 'haiku' })).corps.assistant;
+    assert.deepEqual([r.modele, r.modele_routeur, r.regles], ['haiku', 'opus', 'Une séance dure 1 h 30.']);
+    r = (await t.put('/api/reglages/assistant', { regles: '' })).corps.assistant;
+    assert.equal(r.regles, '');
+    assert.equal(fs.existsSync(fichierRegles()), false);
+    assert.equal((await t.put('/api/reglages/assistant', { modele: 'gpt-4' })).statut, 400);
+    assert.equal((await t.put('/api/reglages/assistant', { regles: 'x'.repeat(REGLES_PERSO_MAX + 1) })).statut, 400);
+    assert.equal((await t.put('/api/reglages/assistant', [])).statut, 400);
+  } finally {
+    t.db.prepare("DELETE FROM parametres WHERE cle LIKE 'assistant.%'").run();
+    fs.rmSync(fichierRegles(), { force: true });
+  }
 });
 
 // ------------------------------------------------------------------ Claude non connecté

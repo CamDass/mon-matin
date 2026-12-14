@@ -1,9 +1,9 @@
 // Annulation : rejoue les étapes inverses d'une action (Notion d'abord, puis la base locale, puis l'agenda selon l'ordre enregistré).
-import { toucherProjet } from '../modeles.js';
+import { supprimerProjet, toucherProjet } from '../modeles.js';
 import { archiverCase, renommerCase } from './notion-taches.js';
 import { Refus } from './refus.js';
 
-const TABLES = new Set(['taches', 'evenements', 'vacances']);
+const TABLES = new Set(['taches', 'evenements', 'vacances', 'projets']);
 const ligne = (db, table, id) => db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id);
 
 /** Étape locale : supprimer une ligne créée, ou la réécrire telle qu'elle était. Renvoie vrai si Notion doit être mis à jour. */
@@ -11,12 +11,30 @@ function etapeLocale(db, e) {
   if (!TABLES.has(e.table)) throw new Error('table inconnue');
   if (e.op === 'supprimer') {
     const actuelle = ligne(db, e.table, e.id);
+    // Projet créé par l'assistant : même chemin que l'appli (ses tâches et son titre Notion, déjà envoyés, partent en file d'archivage).
+    if (e.table === 'projets') return actuelle ? supprimerProjet(db, e.id) : false;
+    let notion = false;
+    // Tâche créée en local puis envoyée dans Notion depuis (`archiver`) : son bloc est mis en file d'archivage.
+    if (e.archiver && e.table === 'taches' && actuelle?.notion_id) {
+      db.prepare('INSERT OR IGNORE INTO notion_a_archiver (notion_id) VALUES (?)').run(actuelle.notion_id);
+      notion = true;
+    }
     db.prepare(`DELETE FROM ${e.table} WHERE id = ?`).run(e.id);
     if (e.table === 'taches' && actuelle?.projet_id) toucherProjet(db, actuelle.projet_id);
-    return false;
+    return notion;
   }
   const l = { ...e.ligne };
   let notion = false;
+  if (e.table === 'projets') {
+    const actuel = ligne(db, 'projets', e.id);
+    if (actuel) {
+      // UPDATE (jamais INSERT OR REPLACE : la suppression de l'ancienne ligne emporterait ses tâches, ON DELETE CASCADE).
+      if (l.notion_id && ['titre', 'priorite', 'echeance'].some((k) => (actuel[k] ?? null) !== (l[k] ?? null))) { l.notion_a_maj = 1; notion = true; }
+      const cles = Object.keys(l).filter((k) => k !== 'id');
+      db.prepare(`UPDATE projets SET ${cles.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...cles.map((k) => l[k]), e.id);
+      return notion;
+    }
+  }
   if (e.table === 'taches') {
     const actuelle = ligne(db, 'taches', e.id);
     // Case Notion dont l'état change en revenant en arrière : Notion doit le savoir aussi.

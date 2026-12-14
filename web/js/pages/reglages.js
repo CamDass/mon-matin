@@ -166,6 +166,33 @@ export async function afficher(ctx) {
     return racine;
   }
 
+  // ------------------------------------------------ Assistant des notes : modèles et règles personnelles
+  function sectionAssistantNotes() {
+    const a = regl.assistant || {};
+    const choix = a.modeles?.length ? a.modeles : ['haiku', 'sonnet', 'opus'];
+    const msg = messages();
+    const liste = (id, libelle, valeur, aide) => {
+      const options = choix.includes(valeur) ? choix : [...choix, valeur];
+      const select = h('select', { id }, ...options.map((m) => h('option', { value: m, selected: m === valeur }, m)));
+      return { select, racine: h('div', { class: 'ins-champ' }, h('label', { for: id }, libelle), select, h('p', { class: 'meta' }, aide)) };
+    };
+    const modele = liste('reglage-notes-modele', 'Modèle des choix et des paramètres', a.modele || 'haiku', 'Les deux petites étapes de chaque demande. Haiku : rapide et économe.');
+    const escalade = liste('reglage-notes-escalade', 'Modèle de la seconde chance', a.modele_escalade || 'sonnet', 'Utilisé quand la première réponse est invalide, incertaine ou ambiguë.');
+    const routeur = liste('reglage-notes-routeur', 'Modèle du routeur', a.modele_routeur || 'sonnet', 'Découpe la note en demandes : c’est lui qui décide de tout, mieux vaut un modèle solide.');
+    const regles = champZone({
+      libelle: 'Règles personnelles',
+      valeur: a.regles || '',
+      lignes: 10,
+      maxlength: a.regles_max || 3000,
+      aide: h('p', {}, 'Tes habitudes pour l’assistant des notes : durée d’une activité, temps de trajet, priorités, vocabulaire. Une règle par ligne, relues à chaque note. Ce texte reste sur ta machine.'),
+      placeholder: 'Par exemple : « Une séance de lecture dure 1 h 30. » ou « Après les cours, compter 30 minutes de trajet. »',
+    });
+    const sauver = boutonEnregistrer(msg, () => enregistrer('assistant', {
+      modele: modele.select.value, modele_escalade: escalade.select.value, modele_routeur: routeur.select.value, regles: regles.zone.value.trim(),
+    }));
+    return section('Assistant des notes', modele.racine, escalade.racine, routeur.racine, regles.racine, msg.el, h('div', { class: 'ins-actions' }, sauver));
+  }
+
   // ------------------------------------------------ À propos de toi
   function sectionAPropos() {
     const champ = champAPropos(regl.a_propos || '');
@@ -701,7 +728,7 @@ export async function afficher(ctx) {
     return section('Mise à jour', explication, statut, detail, msg.el, h('div', { class: 'ins-actions' }, bouton), details);
   }
 
-  groupeAppli = h('div', { class: 'ins-groupe' }, sectionAssistant(), sectionAPropos(), sectionMeteo(), sectionTgtg());
+  groupeAppli = h('div', { class: 'ins-groupe' }, sectionAssistant(), sectionAssistantNotes(), sectionAPropos(), sectionMeteo(), sectionTgtg());
   groupeAppli.hidden = regl.bilan?.source === 'notion';
   remplir(ctx.racine, h('div', { class: 'ins-reglages' },
     sectionNotion(), sectionClaude(), sectionBilan(), sectionVoix(), sectionMusique(), groupeAppli, sectionGoogle(), sectionMaj()));
