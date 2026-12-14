@@ -67,6 +67,8 @@ La tâche cloud lit mal la météo sur le web : `server/src/meteo.js` (`app.mete
 | Agenda | semaine : cours fixes (ou agenda Cours de Google), travail (Notion ou agenda Travail de Google), événements Google, créneaux libres, charge |
 | À valider | dates repérées dans les mails et questions des agents, Oui / Non, ajout à Google Agenda |
 
+Tirer vers le bas pour actualiser (tactile, `web/js/tirer.js` : logique du geste sans DOM, puis visuel) : le soleil de l'icône se lève, les rayons servent de jauge (650 ms), relâcher actualise la page affichée ; « Hors ligne » si la lecture échoue.
+
 ## Choix
 
 - **Un seul service Node sans dépendance** : `git pull` suffit, rien à compiler, rien à mettre à jour côté npm. `node:sqlite` est intégré à Node depuis la 22.

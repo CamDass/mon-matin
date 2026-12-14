@@ -385,6 +385,23 @@ details.replie-carte[open] { padding-bottom: 14px; }
 .toast.sortie { opacity: 0; transition: opacity .18s; }
 @keyframes entree { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
+/* ---------- Tirer pour actualiser (js/tirer.js) ---------- */
+/* Évite le second rafraîchissement, natif, d'Android. */
+@media (pointer: coarse) { html, body { overscroll-behavior-y: contain; } }
+/* Pendant le geste seulement : le contenu, opaque sous la barre d'état, passe devant l'emblème et le dévoile en descendant. */
+.appli.tirer-dessous { position: relative; z-index: 1; background: linear-gradient(transparent env(safe-area-inset-top, 0px), var(--fond) 0); }
+.tirer { position: fixed; left: 0; right: 0; top: env(safe-area-inset-top); z-index: 0; height: 170px; overflow: hidden; pointer-events: none; }
+.tirer-bloc { display: flex; flex-direction: column; align-items: center; }
+.tirer-logo { display: block; flex: none; overflow: visible; transform-origin: 50% 58%; }
+.tirer-barre { transform-origin: 24px 0; }
+.tirer-libelle { position: relative; width: 100%; height: 18px; margin-top: -4px; font-size: 13px; line-height: 18px; color: var(--discret); }
+.tirer-libelle span { position: absolute; inset: 0; text-align: center; opacity: 0; transition: opacity .13s linear; }
+.tirer-libelle span.vu { opacity: 1; }
+.tirer.fort .tirer-libelle { color: var(--texte); }
+.tirer.hors .tirer-libelle { color: var(--important); }
+.tirer-vague { animation: tirer-vague .7s ease-out var(--retard, 0ms); }
+@keyframes tirer-vague { 20% { box-shadow: inset 0 0 0 100vmax rgba(246, 183, 74, .09); } }
+
 /* ---------- Feuille modale ---------- */
 dialog.feuille {
   width: 100%; max-width: 560px; margin: auto auto 0; border: 0; padding: 0;
@@ -696,6 +713,8 @@ details.ins-section { padding-top: 4px; padding-bottom: 4px; }
 details.ins-section[open] { padding-bottom: 14px; }
 details.ins-section > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 0; color: var(--texte); }
 details.ins-section > summary::-webkit-details-marker { display: none; }
+.ins-nom { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ins-nom .icone { flex: none; color: var(--accent); }
 details.ins-section > summary h3 { margin: 0; }
 details.ins-section[open] > summary { margin-bottom: 8px; }
 details.ins-section[open] > summary .fleche { transform: rotate(225deg); margin-bottom: -3px; }

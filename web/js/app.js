@@ -1,6 +1,7 @@
 // Mon matin : coquille de l'appli (routeur à hash, en-tête, onglets, bandeau hors ligne, pastille).
 import { h, remplir, dateLocale, aujourdhui, definirMaintenant, heureDe, isoDate, toast } from './ui.js';
 import { api, estMaquette, maintenantSimule } from './api.js';
+import { installerTirer } from './tirer.js';
 import * as accueil from './pages/accueil.js';
 import * as bilan from './pages/bilan.js';
 import * as projets from './pages/projets.js';
@@ -146,6 +147,29 @@ function retourArriere() {
   else location.hash = parent;
 }
 
+// ---------------------------------------------------------------- Tirer pour actualiser
+const CHAMPS_TEXTE = ['text', 'search', 'url', 'email', 'tel', 'password', 'number', 'textarea'];
+
+// Un texte en cours de saisie serait perdu quand la page se redessine.
+// La note de l'accueil est gardée en brouillon : elle ne compte pas.
+function saisieEnCours() {
+  return [...$('#contenu').querySelectorAll('input, textarea:not(.acc-note-texte)')]
+    .some((c) => CHAMPS_TEXTE.includes(c.type) && (c === document.activeElement || c.value !== c.defaultValue));
+}
+
+async function actualiser() {
+  navigator.serviceWorker?.getRegistration().then((reg) => reg?.update()).catch(() => {});
+  let echec = false;
+  const noter = () => { echec = true; }; // lecture refusée par le serveur (api.js)
+  window.addEventListener('monmatin:echec', noter);
+  try {
+    await Promise.all([courant?.rafraichir ? courant.rafraichir() : router(), rafraichirPastille()]);
+  } finally {
+    window.removeEventListener('monmatin:echec', noter);
+  }
+  if (echec) throw new Error('Actualisation incomplète');
+}
+
 // ---------------------------------------------------------------- Bandeau hors ligne
 window.addEventListener('monmatin:reseau', (e) => {
   const b = $('#hors-ligne');
@@ -204,6 +228,8 @@ async function init() {
     rafraichirPastille();
   });
   window.addEventListener('offline', () => toast('Connexion perdue. Les données affichées peuvent dater.'));
+  // Pas sur les pages à formulaires : la saisie en cours serait perdue.
+  installerTirer({ actualiser, autorise: () => !['/reglages', '/bienvenue'].includes(cheminActuel()) && !saisieEnCours() });
   await verifierInstallation();
   router();
   rafraichirPastille();

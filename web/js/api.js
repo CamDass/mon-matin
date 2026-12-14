@@ -74,6 +74,8 @@ async function requete(methode, chemin, corps) {
     }
   }
   if (!rep.ok) {
+    // Les pages avalent souvent leurs erreurs de lecture : « tirer pour actualiser » (app.js) s'y fie pour ne pas dire « À jour ».
+    if (methode === 'GET' && (rep.status >= 500 || rep.status === 401 || rep.status === 403)) window.dispatchEvent(new Event('monmatin:echec'));
     const message =
       donnees?.erreur ||
       (rep.status === 401 || rep.status === 403 ? 'Accès refusé par le serveur.'

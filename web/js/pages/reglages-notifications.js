@@ -163,5 +163,5 @@ export function sectionNotifications(section) {
     }
   })();
 
-  return section('Notifications', zone);
+  return section('cloche', 'Notifications', zone);
 }

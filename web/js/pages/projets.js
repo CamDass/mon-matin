@@ -177,7 +177,7 @@ export async function afficher(ctx) {
     rafraichir: () => {
       const s = segment;
       segment = '';
-      choisir(s);
+      return choisir(s);
     },
   };
 }

@@ -51,7 +51,16 @@ const ICONES = {
   pensee: 'M9 8H6.5A1.5 1.5 0 0 0 5 9.5V13h4v-3.5M9 13c0 2-1 3.2-3 3.5M19 8h-2.5A1.5 1.5 0 0 0 15 9.5V13h4v-3.5M19 13c0 2-1 3.2-3 3.5',
   liste: 'M5 6h14M5 12h14M5 18h9',
   meteo: 'M7.5 15.5a4 4 0 0 1 .3-8 5 5 0 0 1 9.4 1.6 3.3 3.3 0 0 1-.2 6.4zM9 18.5l-.8 2M13 18.5l-.8 2M17 18.5l-.8 2',
-};
+  page: 'M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7',
+  etincelle: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z',
+  lever: 'M12 4v4M4.5 10l2.2 2.2M19.5 10l-2.2 2.2M7.5 18a4.5 4.5 0 0 1 9 0M3 18h18',
+  cloche: 'M6 17v-6a6 6 0 0 1 12 0v6l1.5 1.5h-15zM10 21.5h4',
+  micro: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7',
+  bulle: 'M4 5h16v11H10l-5 4v-4H4z',
+  crayon: 'M4 20l1-4.5L15.5 5 19 8.5 8.5 19zM13.5 7l3.5 3.5',
+  personne: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 21a7.5 7.5 0 0 1 15 0',
+  lieu: 'M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  panier: 'M4 9h16l-1.5 11h-13zM8.5 9l2-5M15.5 9l-2-5M9.5 13v3M14.5 13v3',};
 export function icone(nom, taille = 20) {
   const s = document.createElementNS(SVG, 'svg');
   s.setAttribute('viewBox', '0 0 24 24');

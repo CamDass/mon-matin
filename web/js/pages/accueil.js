@@ -14,6 +14,9 @@ const TYPES = {
   evenement: 'Événement',
 };
 
+// Note pour l'assistant en cours de frappe : la page se redessine, le texte ne doit pas se perdre.
+let brouillonNote = '';
+
 export async function afficher(ctx) {
   let d = await api.get('/accueil');
   if (!ctx.actif()) return null;
@@ -599,6 +602,7 @@ export async function afficher(ctx) {
     const zone = h('textarea', {
       class: 'acc-note-texte', rows: 2, maxlength: 2000, name: 'note', 'aria-label': 'Note pour l’assistant',
       placeholder: "J'étais à la salle, j'ai fini le setup mail, j'étais en retard…", enterkeyhint: 'send',
+      value: brouillonNote, oninput: (e) => { brouillonNote = e.target.value; },
     });
     const envoyer = async (e) => {
       e.preventDefault();
@@ -607,7 +611,13 @@ export async function afficher(ctx) {
       bouton.disabled = true;
       try {
         const note = await api.post('/notes', { texte });
-        zone.value = '';
+        // La page a pu se redessiner pendant l'envoi : on vide le champ affiché, sauf si autre chose y a été tapé.
+        if (brouillonNote.trim() === texte) {
+          brouillonNote = '';
+          zone.value = '';
+          const affiche = ctx.racine.querySelector('.acc-note-texte');
+          if (affiche) affiche.value = '';
+        }
         d.notes_en_attente = nbAttente() + 1;
         if (attenteOuverte) chargerAttente(); else { attente = null; majBoutonAttente(); }
         if (note?.assistant?.etat === 'en_cours') suivreAssistant(note.id);

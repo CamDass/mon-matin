@@ -1,5 +1,5 @@
 // Réglages : Notion, Claude, assistant, À propos de toi, bilan du matin, notifications, météo, Too Good To Go.
-import { h, remplir, toast, confirmer, quand, isoDate, heureDe, lienExterne } from '../ui.js';
+import { h, remplir, toast, confirmer, quand, isoDate, heureDe, lienExterne, icone } from '../ui.js';
 import { api } from '../api.js';
 import {
   champTexte, champZone, champAPropos, messages, occupe, copiable,
@@ -15,8 +15,10 @@ const ETAPES = {
 };
 
 // Sections repliées par défaut : on les ouvre en touchant leur titre.
-const section = (titre, ...contenu) => h('details', { class: 'carte ins-section' },
-  h('summary', {}, h('h3', {}, titre), h('span', { class: 'fleche', 'aria-hidden': 'true' })), ...contenu);
+const section = (nomIcone, titre, ...contenu) => h('details', { class: 'carte ins-section' },
+  h('summary', {},
+    h('span', { class: 'ins-nom' }, icone(nomIcone), h('h3', {}, titre)),
+    h('span', { class: 'fleche', 'aria-hidden': 'true' })), ...contenu);
 
 export async function afficher(ctx) {
   const [inst, regl0, google0] = await Promise.all([
@@ -111,11 +113,11 @@ export async function afficher(ctx) {
         msg.el);
     }
     rendre();
-    return section('Notion', zone);
+    return section('page', 'Notion', zone);
   }
 
   // ------------------------------------------------ Claude
-  const sectionClaude = () => section('Claude', panneauClaude({ titre: 'Compte Claude' }));
+  const sectionClaude = () => section('etincelle', 'Claude', panneauClaude({ titre: 'Compte Claude' }));
 
   // ------------------------------------------------ Assistant
   function sectionAssistant(messageOk) {
@@ -152,7 +154,7 @@ export async function afficher(ctx) {
         }
       }),
     }, 'Revenir au texte du modèle');
-    const racine = section('Assistant', champModele, nom.racine, prompt.racine, msg.el, h('div', { class: 'ins-actions' }, defaut, sauver));
+    const racine = section('bulle', 'Assistant', champModele, nom.racine, prompt.racine, msg.el, h('div', { class: 'ins-actions' }, defaut, sauver));
     // Changer de modèle remet le nom et le texte à ceux du modèle, puis réaffiche la section.
     modele.addEventListener('change', async () => {
       msg.vider();
@@ -195,7 +197,7 @@ export async function afficher(ctx) {
     const sauver = boutonEnregistrer(msg, () => enregistrer('assistant', {
       modele: modele.select.value, modele_escalade: escalade.select.value, modele_routeur: routeur.select.value, regles: regles.zone.value.trim(),
     }));
-    return section('Assistant des notes', modele.racine, escalade.racine, routeur.racine, regles.racine, msg.el, h('div', { class: 'ins-actions' }, sauver));
+    return section('crayon', 'Assistant des notes', modele.racine, escalade.racine, routeur.racine, regles.racine, msg.el, h('div', { class: 'ins-actions' }, sauver));
   }
 
   // ------------------------------------------------ À propos de toi
@@ -203,7 +205,7 @@ export async function afficher(ctx) {
     const champ = champAPropos(regl.a_propos || '');
     const msg = messages();
     const sauver = boutonEnregistrer(msg, () => enregistrer('a-propos', { texte: champ.zone.value.trim() }));
-    return section('À propos de toi', champ.racine, msg.el, h('div', { class: 'ins-actions' }, sauver));
+    return section('personne', 'À propos de toi', champ.racine, msg.el, h('div', { class: 'ins-actions' }, sauver));
   }
 
   // ------------------------------------------------ Bilan du matin
@@ -356,7 +358,7 @@ export async function afficher(ctx) {
 
   // ------------------------------------------------ Bilan du matin : choix de la source
   function sectionBilan() {
-    const racine = section('Bilan du matin');
+    const racine = section('lever', 'Bilan du matin');
     const msgSource = messages();
     async function changerSource(valeur) {
       clearTimeout(minuteur);
@@ -428,7 +430,7 @@ export async function afficher(ctx) {
       }),
     }, 'Régénérer l’audio du jour');
     bouton.disabled = !regl.voix?.configuree;
-    return section('Voix du podcast', zone, msg.el, h('div', { class: 'ins-actions' }, bouton));
+    return section('micro', 'Voix du podcast', zone, msg.el, h('div', { class: 'ins-actions' }, bouton));
   }
 
   // ------------------------------------------------ Musique de fond du podcast
@@ -478,7 +480,7 @@ export async function afficher(ctx) {
       }
     });
     rendre();
-    return section('Musique de fond',
+    return section('note', 'Musique de fond',
       h('p', { class: 'meta' }, 'Jouée en boucle sous la voix du podcast. La note de musique du lecteur la coupe ou la remet.'),
       statut, choix,
       h('p', {}, 'Volume : ', valeur), volume,
@@ -502,7 +504,7 @@ export async function afficher(ctx) {
       }
       ville.input.value = regl.meteo?.ville || v;
     });
-    return section('Ville du bilan', h('p', { class: 'meta' }, 'La météo du bilan rédigé par l’appli est celle de cette ville.'), ville.racine, msg.el, h('div', { class: 'ins-actions' }, sauver));
+    return section('lieu', 'Ville du bilan', h('p', { class: 'meta' }, 'La météo du bilan rédigé par l’appli est celle de cette ville.'), ville.racine, msg.el, h('div', { class: 'ins-actions' }, sauver));
   }
 
   // ------------------------------------------------ Météo du jour écrite dans Notion
@@ -551,7 +553,7 @@ export async function afficher(ctx) {
         }
       }),
     }, 'Actualiser maintenant');
-    return section('Météo',
+    return section('meteo', 'Météo',
       h('p', { class: 'meta' }, 'Chaque matin, le serveur écrit la météo dans la page Notion « Météo du jour ».'),
       zone,
       h('label', { class: 'case' }, actif, h('span', {}, 'Relever la météo chaque matin')),
@@ -573,7 +575,7 @@ export async function afficher(ctx) {
       }
       await enregistrer('too-good-to-go', l ? { lien: l, libelle: libelle.input.value.trim() || 'Too Good To Go' } : null);
     });
-    return section('Too Good To Go',
+    return section('panier', 'Too Good To Go',
       h('p', { class: 'meta' }, 'Facultatif : un lien affiché dans ton bilan. Laisse vide pour ne rien afficher.'),
       lien.racine, libelle.racine, msg.el, h('div', { class: 'ins-actions' }, sauver));
   }
@@ -689,7 +691,7 @@ export async function afficher(ctx) {
         confirmation, aide);
     }
     rendre();
-    return section('Google Agenda',
+    return section('journee', 'Google Agenda',
       h('p', { class: 'meta' }, 'Lit tes agendas Google et y écrit (l’assistant ajoute, déplace et supprime tes événements). Sans écran de connexion : un compte de service auquel tu partages ton agenda.'),
       zone, msg.el);
   }
@@ -784,7 +786,7 @@ export async function afficher(ctx) {
     minuteurs.push(() => clearTimeout(lecture));
     lire();
 
-    return section('Mise à jour', explication, statut, detail, msg.el, h('div', { class: 'ins-actions' }, bouton), details);
+    return section('actualiser', 'Mise à jour', explication, statut, detail, msg.el, h('div', { class: 'ins-actions' }, bouton), details);
   }
 
   groupeAppli = h('div', { class: 'ins-groupe' }, sectionAssistant(), sectionAssistantNotes(), sectionAPropos(), sectionMeteo(), sectionTgtg());
