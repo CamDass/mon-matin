@@ -1,12 +1,10 @@
 // Tâches Notion pour l'assistant : cases (to_do) de la page « objectifs ».
 // Créer = ajouter une case sous le bon intitulé de priorité (après la dernière case de la section) ;
 // supprimer = archiver le bloc (la corbeille de Notion, réversible) ; renommer / cocher = PATCH du bloc.
-// Notion ne sait pas déplacer un bloc : changer la priorité = créer la case sous le nouvel intitulé et archiver l'ancienne.
-import { prioriteDepuisTexte, texteRiche } from '../notion.js';
+// Placement et couleurs : envoi-notion.js. Notion ne sait pas déplacer un bloc : changer la priorité = créer la case sous le nouvel intitulé et archiver l'ancienne.
+import { texteRiche } from '../notion.js';
+import { aplatir, blocCase, emplacementCase } from '../envoi-notion.js';
 import { Refus } from './refus.js';
-
-const COULEUR = { critique: 'red', important: 'yellow', rappel: 'blue' };
-const estTitre = (b) => /^heading/.test(b.type);
 
 /** Réglages Notion utilisables pour écrire : { client, objectifs } ou null (alors tout reste local). */
 export function notionPourEcrire(reglages, clientNotion) {
@@ -24,52 +22,17 @@ export async function appelNotion(fn, { tolerer404 = false } = {}) {
   }
 }
 
-const aplatir = (liste, sortie = []) => {
-  for (const b of liste ?? []) { sortie.push(b); aplatir(b.enfants, sortie); }
-  return sortie;
-};
-
 /**
- * Où ajouter une case de priorité `priorite` → { parent, apres, couleur? }.
- * Cherche l'intitulé (comme la synchro : « Critique », « Important », « S'en rappeler ») et vise la dernière case de sa section ;
- * sans intitulé, ajoute en fin de page avec la couleur de la priorité.
+ * Ajoute une case dans la page objectifs → identifiant du bloc créé. Même placement et même couleur que l'envoi des tâches de l'appli
+ * (envoi-notion.js) : sous le titre du projet s'il est connu (`projetNotionId`), sinon sous l'intitulé de la priorité, sinon en fin de page.
+ * Le texte de la case est le titre tel quel (une case de l'assistant est une tâche « notion » : son texte est son titre).
  */
-export function emplacement(blocs, pageId, priorite) {
-  const finDeSection = (b) => estTitre(b) || (b.type !== 'to_do' && (() => {
-    const t = texteRiche((b[b.type] ?? {}).rich_text).trim();
-    return !!t && t.length < 40 && prioriteDepuisTexte(t) !== null;
-  })());
-  const chercher = (liste, parent) => {
-    for (let i = 0; i < liste.length; i++) {
-      const b = liste[i];
-      if (b.type !== 'to_do') {
-        const t = texteRiche((b[b.type] ?? {}).rich_text).trim();
-        if (t && t.length < 40 && prioriteDepuisTexte(t) === priorite) {
-          // Titre déroulant : les cases sont ses enfants.
-          if (b.enfants?.length) return { parent: b.id, apres: b.enfants[b.enfants.length - 1].id };
-          let dernier = b;
-          for (let j = i + 1; j < liste.length && !finDeSection(liste[j]); j++) dernier = liste[j];
-          return { parent, apres: dernier.id };
-        }
-      }
-      const r = b.enfants?.length ? chercher(b.enfants, b.id) : null;
-      if (r) return r;
-    }
-    return null;
-  };
-  return chercher(blocs, pageId) ?? { parent: pageId, apres: null, couleur: COULEUR[priorite] };
-}
-
-/** Ajoute une case dans la page objectifs → identifiant du bloc créé. */
-export async function creerCase({ client, objectifs }, { titre, priorite, fait = false }) {
+export async function creerCase({ client, objectifs }, { titre, priorite, fait = false, projetNotionId = null }) {
   return appelNotion(async () => {
     const blocs = await client.blocs(objectifs);
     const avant = new Set(aplatir(blocs).map((b) => b.id));
-    const place = emplacement(blocs, objectifs, priorite);
-    const enfant = {
-      object: 'block', type: 'to_do',
-      to_do: { rich_text: [{ type: 'text', text: { content: titre } }], checked: !!fait, ...(place.couleur ? { color: place.couleur } : {}) },
-    };
+    const place = emplacementCase(blocs, objectifs, { priorite, projetNotionId });
+    const enfant = blocCase({ titre, priorite, fait });
     const crees = await client.ajouterEnfants(place.parent, [enfant], place.apres);
     // La réponse peut lister les enfants du parent : on ne garde que la case nouvelle au bon texte.
     const nouveau = [...crees].reverse().find((b) => b.type === 'to_do' && !avant.has(b.id) && texteRiche(b.to_do?.rich_text) === titre)

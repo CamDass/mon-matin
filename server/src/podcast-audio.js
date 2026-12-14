@@ -4,6 +4,7 @@
 //   - 2 échecs pour la même empreinte : plus d'essai ce jour-là (le bouton « Régénérer » remet à zéro)
 //   - dates concernées : aujourd'hui et hier (Paris) seulement
 //   - journal des caractères envoyés : data/audio/usage.json
+//   - avec ffmpeg : pauses exactes entre les sujets et voix remontée ; sans lui, la voix d'Azure telle quelle
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +13,8 @@ import { ajouterJours, iso } from './dates.js';
 import { lireBilan, texteLu, fichierAudio } from './bilans.js';
 import { partiesParis } from './bilan-quotidien.js';
 import { ErreurHttp } from './router.js';
-import { ErreurAzure, genererAudio, nettoyerPourVoix } from './azure-tts.js';
+import { decouperSujets, ErreurAzure, genererAudio, PAUSE_SUJETS_MS } from './azure-tts.js';
+import { assemblerVoix } from './musique-ffmpeg.js';
 
 export const ESSAIS_MAX = 2;
 export const GRATUITS_MENSUELS = 500_000;
@@ -20,7 +22,7 @@ const CLE_ETAT = 'audio_azure';
 
 const sha1 = (t) => crypto.createHash('sha1').update(t).digest('hex');
 
-export function creerAudioPodcast({ db, config, app = null }) {
+export function creerAudioPodcast({ db, config, apresGeneration = null }) {
   const dossier = path.join(config.dossierDonnees, 'audio');
   let courant = null; // promesse de la génération en cours
   let repasser = null; // instant d'un nouveau passage demandé pendant une génération
@@ -68,14 +70,14 @@ export function creerAudioPodcast({ db, config, app = null }) {
   }
 
   // ---------------------------------------------------------------- texte d'une date
-  /** { texte, empreinte } du podcast d'une date (texte déjà nettoyé pour la voix), ou null. */
+  /** { sujets, empreinte } du podcast d'une date (un texte par sujet, nettoyé pour la voix), ou null. */
   function texteDe(date) {
     const ligne = lireBilan(db, date);
     if (!ligne) return null;
     let bilan;
     try { bilan = JSON.parse(ligne.contenu); } catch { return null; }
-    const texte = nettoyerPourVoix(texteLu(bilan) ?? '');
-    return texte ? { texte, empreinte: sha1(texte) } : null;
+    const sujets = texteLu(bilan) ? decouperSujets(bilan.podcast.texte) : []; // texte brut : les balises séparent les sujets
+    return sujets.length ? { sujets, empreinte: sha1(sujets.join('\n§\n')) } : null;
   }
 
   const datesConcernees = (maintenant) => {
@@ -84,7 +86,22 @@ export function creerAudioPodcast({ db, config, app = null }) {
   };
 
   // ---------------------------------------------------------------- génération d'une date
-  async function genererDate(date, { texte, empreinte }, maintenant) {
+  async function ecrireVoix(date, r, fichier) {
+    const temporaires = r.sujets.map((_, i) => path.join(dossier, `.${date}.sujet${i}.part.mp3`));
+    const brut = path.join(dossier, `.${date}.brut.part.mp3`);
+    try {
+      r.sujets.forEach((s, i) => fs.writeFileSync(temporaires[i], s));
+      fs.writeFileSync(brut, r.mp3);
+      await assemblerVoix(config.ffmpeg, { sujets: temporaires, brut, sortie: fichier, pause: PAUSE_SUJETS_MS / 1000 });
+    } catch (e) {
+      journal(`${date} : ${e.message} La voix est gardée telle quelle.`);
+      fs.writeFileSync(fichier, r.mp3);
+    } finally {
+      for (const f of [...temporaires, brut]) retirer(f);
+    }
+  }
+
+  async function genererDate(date, { sujets, empreinte }, maintenant) {
     fs.mkdirSync(dossier, { recursive: true });
     const marqueur = lireJson(chemin(date, 'json'), null);
     if (marqueur && marqueur.empreinte !== empreinte) {
@@ -95,12 +112,13 @@ export function creerAudioPodcast({ db, config, app = null }) {
     const a = azure();
     dateEnCours = date;
     try {
-      const r = await genererAudio(texte, {
+      const r = await genererAudio(sujets, {
         cle: a.cle, region: a.region, voix: a.voix, voixRepli: a.voixRepli, maxCaracteres: a.maxCaracteres,
         fetch: config.fetch, attendre: config.attenteAzure, journal: (m) => journal(`${date} : ${m}`),
       });
       const tmp = path.join(dossier, `.${date}.mp3.part`);
-      fs.writeFileSync(tmp, r.mp3);
+      await ecrireVoix(date, r, tmp);
+      if (arrete) return false;
       fs.renameSync(tmp, chemin(date, 'mp3'));
       const genereLe = iso(maintenant);
       ecrireJson(chemin(date, 'json'), { empreinte, voix: r.voix, caracteres: r.caracteres, genere_le: genereLe });
@@ -109,6 +127,7 @@ export function creerAudioPodcast({ db, config, app = null }) {
       delete e.echecs[date];
       ecrireEtat({ ...e, dernier: { date, voix: r.voix, caracteres: r.caracteres, genere_le: genereLe } });
       journal(`${date} : audio prêt (${r.voix}, ${r.caracteres} caractères, ${r.morceaux} morceau${r.morceaux > 1 ? 'x' : ''}).`);
+      apresGeneration?.(date);
       return true;
     } catch (err) {
       compter(err?.caracteres, maintenant);

@@ -12,6 +12,10 @@ export const DELAI_REQUETE_MS = 30_000;
 export const ATTENTE_REPRISE_MS = 1000;
 export const ATTENTE_REPRISE_MAX_MS = 10_000;
 export const FORMAT_SORTIE = 'audio-16khz-128kbitrate-mono-mp3';
+export const PAUSE_SUJETS_MS = 2000;
+// Quota gratuit Azure : 20 requêtes par minute. Au-delà de 18 requêtes, on les espace.
+export const REQUETES_SANS_ATTENTE = 18;
+export const ECART_REQUETES_MS = 3100;
 
 /** Erreur Azure : `statut` (HTTP ou null), `reessayable`, `retryApres` (ms), `caracteres` (déjà facturés). */
 export class ErreurAzure extends Error {
@@ -102,6 +106,36 @@ export function decouper(texte, max = MORCEAU_MAX) {
   }
   if (courant) morceaux.push(courant);
   return morceaux;
+}
+
+/**
+ * Texte brut d'un podcast → un texte nettoyé par sujet. Les balises « § » / « §§ » séparent les sujets ;
+ * sans balise, chaque paragraphe est un sujet.
+ */
+export function decouperSujets(texte) {
+  const brut = String(texte ?? '').replace(/\r\n?/g, '\n');
+  const blocs = /^[ \t]*§/m.test(brut) ? brut.split(/^[ \t]*§.*$/m) : brut.split(/\n[ \t]*\n/);
+  return blocs.map(nettoyerPourVoix).filter(Boolean);
+}
+
+/** Silence au format FORMAT_SORTIE : trames MP3 muettes (MPEG-2 couche III, 16 kHz, mono) de 576 octets = 36 ms. */
+export function silenceMp3(ms) {
+  const trame = Buffer.alloc(576);
+  trame.set([0xff, 0xf3, 0xc8, 0xc4]);
+  return Buffer.concat(Array(Math.ceil(ms / 36)).fill(trame));
+}
+
+/** Les sujets réduits au texte réellement lu (`lu` : début de `sujets.join`, après plafond). */
+function repartir(lu, sujets) {
+  const sortie = [];
+  let reste = lu;
+  for (const sujet of sujets) {
+    if (!reste.startsWith(sujet)) break;
+    sortie.push(sujet);
+    reste = reste.slice(sujet.length).replace(/^\n+/, '');
+  }
+  if (reste) sortie.push(reste);
+  return sortie;
 }
 
 /** Tronque à la fin du dernier paragraphe qui tient dans `max`. → { texte, tronque } */
@@ -196,10 +230,10 @@ const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.
 
 /**
  * Texte → mp3 avec Azure AI Speech.
- * @param {string} texte
+ * @param {string|string[]} texte un tableau = un élément par sujet, séparés par PAUSE_SUJETS_MS de silence
  * @param {{cle:string, region?:string, fetch?:Function, journal?:Function, maxCaracteres?:number,
  *   voix?:string, voixRepli?:string, attendre?:(ms:number)=>Promise<void>, delaiMs?:number}} options
- * @returns {Promise<{mp3:Buffer, voix:string, caracteres:number, morceaux:number, tronque:boolean, factures:number}>}
+ * @returns {Promise<{mp3:Buffer, sujets:Buffer[], voix:string, caracteres:number, morceaux:number, tronque:boolean, factures:number}>}
  *   `caracteres` : texte réellement lu ; `factures` : tout ce qui a été envoyé et accepté par Azure (voix de repli comprise).
  */
 export async function genererAudio(texte, options = {}) {
@@ -217,11 +251,13 @@ export async function genererAudio(texte, options = {}) {
   if (!/^[a-z0-9-]+$/i.test(region)) throw new ErreurAzure('SPEECH_REGION invalide (exemple : westeurope).');
   if (typeof lire !== 'function') throw new ErreurAzure('fetch indisponible.');
 
-  const propre = nettoyerPourVoix(texte);
+  const sujets = (Array.isArray(texte) ? texte : [texte]).map(nettoyerPourVoix).filter(Boolean);
+  const propre = sujets.join('\n\n');
   if (!propre) throw new ErreurAzure('Aucun texte à lire.');
   const { texte: lu, tronque } = plafonner(propre, maxCaracteres);
   if (tronque) journal(`texte tronqué à ${lu.length} caractères sur ${propre.length} (plafond ${maxCaracteres})`);
-  const morceaux = decouper(lu);
+  const groupes = repartir(lu, sujets).map((s) => decouper(s));
+  const morceaux = groupes.flat();
 
   let factures = 0;
   const echec = (e) => {
@@ -247,21 +283,31 @@ export async function genererAudio(texte, options = {}) {
 
   async function toutLeTexte(voix) {
     const parties = [];
-    for (const m of morceaux) parties.push(await morceau(m, voix));
-    return Buffer.concat(parties);
+    let envoyes = 0;
+    for (const groupe of groupes) {
+      const mp3 = [];
+      for (const m of groupe) {
+        if (morceaux.length > REQUETES_SANS_ATTENTE && envoyes++) await attendre(ECART_REQUETES_MS);
+        mp3.push(await morceau(m, voix));
+      }
+      parties.push(Buffer.concat(mp3));
+    }
+    // `mp3` : la voix entière avec ses pauses (utilisable seule) ; `sujets` : un mp3 par sujet (réassemblage ffmpeg).
+    const pause = silenceMp3(PAUSE_SUJETS_MS);
+    return { mp3: Buffer.concat(parties.flatMap((p, i) => (i ? [pause, p] : [p]))), sujets: parties };
   }
 
   try {
-    const mp3 = await toutLeTexte(voixPrincipale);
-    return { mp3, voix: voixPrincipale, caracteres: lu.length, morceaux: morceaux.length, tronque, factures };
+    const audio = await toutLeTexte(voixPrincipale);
+    return { ...audio, voix: voixPrincipale, caracteres: lu.length, morceaux: morceaux.length, tronque, factures };
   } catch (e) {
     if (!(e instanceof ErreurAzure)) throw echec(e);
     if (!e.repli || voixRepli === voixPrincipale) throw echec(e);
     journal(`voix ${voixPrincipale} en échec (${e.message}) : essai avec ${voixRepli}`);
     try {
       // Une seule voix pour tout le fichier : on recommence depuis le début.
-      const mp3 = await toutLeTexte(voixRepli);
-      return { mp3, voix: voixRepli, caracteres: lu.length, morceaux: morceaux.length, tronque, factures };
+      const audio = await toutLeTexte(voixRepli);
+      return { ...audio, voix: voixRepli, caracteres: lu.length, morceaux: morceaux.length, tronque, factures };
     } catch (e2) {
       if (e2 instanceof ErreurAzure) e2.message = `${e2.message} (voix de repli ${voixRepli} aussi en échec ; ${voixPrincipale} : ${e.message})`;
       throw echec(e2);

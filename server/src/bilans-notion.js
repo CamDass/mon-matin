@@ -30,7 +30,7 @@ const TYPES_IGNORES = new Set(['child_page', 'child_database', 'divider', 'table
 
 const RUBRIQUES = new Map([
   ['meteo', 'Météo'], ['monde', 'Monde'], ['france', 'France'], ['informatique', 'Informatique'],
-  ['emploi du temps', 'Emploi du temps'], ['objectifs', 'Objectifs'], ['objectif', 'Objectifs'], ['mot du jour', 'Mot du jour'],
+  ['emploi du temps', 'Emploi du temps'], ['objectifs', 'Objectifs'], ['objectif', 'Objectifs'], ['fait du jour', 'Fait du jour'], ['mot du jour', 'Mot du jour'],
 ]);
 
 // ------------------------------------------------------------------ Analyse des blocs

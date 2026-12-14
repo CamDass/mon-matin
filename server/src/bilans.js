@@ -80,7 +80,7 @@ export function fichierAudio(dossierDonnees, date) {
 }
 
 /** Bilan complet renvoyé à l'appli : contenu + lu_le, et podcast.audio_url si le fichier audio existe. */
-export function bilanSortie(ligne, dossierDonnees, { etatAudio = null } = {}) {
+export function bilanSortie(ligne, dossierDonnees, { etatAudio = null, musique = null } = {}) {
   let bilan;
   try {
     bilan = JSON.parse(ligne.contenu);
@@ -90,6 +90,9 @@ export function bilanSortie(ligne, dossierDonnees, { etatAudio = null } = {}) {
   const audio = fichierAudio(dossierDonnees, ligne.date);
   if (audio) {
     bilan.podcast = { ...(bilan.podcast ?? {}), audio_url: `/audio/${audio}` };
+    const m = musique?.(ligne.date);
+    if (m?.url) bilan.podcast.audio_musique_url = m.url;
+    else if (m?.etat) bilan.podcast.musique_etat = m.etat;
   } else if (etatAudio && bilan.podcast?.texte) {
     // 'en_preparation' | 'echec' | null : l'appli affiche « Audio en préparation… » et garde la voix du téléphone.
     const etat = etatAudio(bilan, ligne.date);

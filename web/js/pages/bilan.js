@@ -99,7 +99,7 @@ function sectionMot(mot) {
 }
 
 // ------------------------------------------------ Bilan lu dans Notion : une carte par rubrique
-const ICONE_RUBRIQUE = { meteo: 'meteo', journee: 'journee', objectifs: 'objectifs', monde: 'monde', france: 'france', informatique: 'informatique', courrier: 'courrier', mot: 'mot', pensee: 'pensee' };
+const ICONE_RUBRIQUE = { meteo: 'meteo', journee: 'journee', objectifs: 'objectifs', monde: 'monde', france: 'france', informatique: 'informatique', courrier: 'courrier', fait: 'fait', fait: 'fait', mot: 'mot', pensee: 'pensee' };
 
 const paragraphes = (liste) => liste.map((p) => h('p', {}, p));
 
@@ -164,11 +164,25 @@ function carteMot(mot, pensee) {
     pensee ? h('blockquote', { class: 'rub-citation' }, paragraphes(pensee.blocs.flatMap((b) => b.paragraphes))) : null);
 }
 
+// Fait du jour : texte normal, aperçu = début du fait ; la pensée en citation dans la même carte.
+function carteFait(fait, pensee) {
+  const texte = fait.blocs.flatMap((b) => b.paragraphes);
+  const titre = fait.blocs[0]?.titre;
+  return cartePliable(fait, 'rub-fait', (texte[0] || titre || '').replace(/\s+/g, ' ').trim(),
+    [titre ? h('h4', {}, titre) : null, paragraphes(texte)],
+    pensee ? h('blockquote', { class: 'rub-citation' }, paragraphes(pensee.blocs.flatMap((b) => b.paragraphes))) : null);
+}
+
 function cartesRubriques(rubriques) {
+  const fait = rubriques.find((r) => r.id === 'fait');
+  const penseeFait = rubriques.find((r) => r.id === 'pensee');
+  const ensembleFait = fait && penseeFait && rubriques.indexOf(penseeFait) === rubriques.indexOf(fait) + 1;
   const mot = rubriques.find((r) => r.id === 'mot');
   const pensee = rubriques.find((r) => r.id === 'pensee');
   const ensemble = mot && pensee && rubriques.indexOf(pensee) === rubriques.indexOf(mot) + 1;
   const cartes = rubriques.flatMap((r) => {
+    if (ensembleFait && r === penseeFait) return [];
+    if (r === fait) return [carteFait(fait, ensembleFait ? penseeFait : null)];
     if (ensemble && r === pensee) return [];
     if (ensemble && r === mot) return [carteMot(mot, pensee)];
     return [carteRubrique(r)];

@@ -706,7 +706,7 @@ body.plein-ecran .toasts { bottom: calc(env(safe-area-inset-bottom) + 10px); }
 .rub-monde { --rub: var(--accent); }
 .rub-france { --rub: var(--travail); }
 .rub-courrier, .rub-autre { --rub: var(--discret); }
-.rub-mot { --rub: var(--important); }
+.rub-mot, .rub-fait { --rub: var(--important); }
 .rub-tete { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--rub); }
 .rub-tete .icone { flex: none; }
 .rub-tete h3 { margin: 0; font-size: 1.02rem; color: var(--rub); }

@@ -8,8 +8,11 @@ function dateParam(v) {
   return v;
 }
 
-/** Option de bilanSortie : état de l'audio Azure quand le fichier n'existe pas encore. */
-const etatAudioPour = (app, maintenant) => ({ etatAudio: (bilan, date) => app.audio.etatAudio(bilan, date, maintenant) });
+/** Options de bilanSortie : état de l'audio Azure quand le fichier n'existe pas encore, version avec musique. */
+const etatAudioPour = (app, maintenant) => ({
+  etatAudio: (bilan, date) => app.audio.etatAudio(bilan, date, maintenant),
+  musique: (date) => app.musique.version(date),
+});
 
 export function enregistrer(r) {
   r.get('/api/bilans', ({ db }) => listerBilans(db));

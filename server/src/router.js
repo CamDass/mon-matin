@@ -23,11 +23,11 @@ export class Routeur {
    * @param {string} methode GET, POST…
    * @param {string} motif ex. /api/projets/:id
    * @param {(ctx:object)=>any} gestionnaire
-   * @param {{agents?:boolean}} [options] agents = route 🔑 (jeton Bearer)
+   * @param {{agents?:boolean, brut?:number}} [options] agents = route 🔑 (jeton Bearer) ; brut = corps binaire, octets maximum
    */
   ajouter(methode, motif, gestionnaire, options = {}) {
     const segments = motif.split('/').filter(Boolean);
-    this.routes.push({ methode, segments, gestionnaire, agents: !!options.agents });
+    this.routes.push({ methode, segments, gestionnaire, agents: !!options.agents, brut: options.brut ?? 0 });
     return this;
   }
 
@@ -64,6 +64,26 @@ export class Routeur {
     }
     return null;
   }
+}
+
+/** Lit un corps binaire (`max` octets au plus). → Buffer */
+export function lireCorpsBrut(req, max) {
+  return new Promise((resolve, reject) => {
+    const trop = () => new ErreurHttp(413, `fichier trop volumineux (${Math.round(max / 1024 / 1024)} Mo maximum)`);
+    if (Number(req.headers['content-length']) > max) {
+      req.resume();
+      reject(trop());
+      return;
+    }
+    const morceaux = [];
+    let total = 0;
+    req.on('data', (m) => {
+      total += m.length;
+      if (total <= max) morceaux.push(m);
+    });
+    req.on('end', () => (total > max ? reject(trop()) : resolve(Buffer.concat(morceaux))));
+    req.on('error', reject);
+  });
 }
 
 /** Lit le corps JSON (1 Mo max). Corps vide → {}. */

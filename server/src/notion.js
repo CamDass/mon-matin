@@ -70,8 +70,19 @@ export function clientNotion(jeton, options = {}) {
     /** Archive un bloc (équivalent de la corbeille de Notion) ou le restaure (`archive: false`). */
     archiver: (id, archive = true) => appel('PATCH', `/blocks/${id}`, { archived: !!archive }),
     /** Change le texte et/ou l'état d'une case. */
-    majCase: (id, { titre, coche } = {}) => appel('PATCH', `/blocks/${id}`, {
-      to_do: { ...(titre !== undefined ? { rich_text: [{ type: 'text', text: { content: titre } }] } : {}), ...(coche !== undefined ? { checked: !!coche } : {}) },
+    majCase: (id, { titre, coche, couleur } = {}) => appel('PATCH', `/blocks/${id}`, {
+      to_do: {
+        ...(titre !== undefined ? { rich_text: [{ type: 'text', text: { content: titre } }] } : {}),
+        ...(coche !== undefined ? { checked: !!coche } : {}),
+        ...(couleur !== undefined ? { color: couleur } : {}),
+      },
+    }),
+    /** Change le texte et/ou la couleur d'un titre (`type` : heading_2, heading_3…). */
+    majTitre: (id, type, { texte, couleur } = {}) => appel('PATCH', `/blocks/${id}`, {
+      [type]: {
+        ...(texte !== undefined ? { rich_text: [{ type: 'text', text: { content: texte } }] } : {}),
+        ...(couleur !== undefined ? { color: couleur } : {}),
+      },
     }),
     /** Ajoute des blocs enfants à `parentId`, après le bloc `apres` si fourni (sinon à la fin). → liste des blocs créés. */
     async ajouterEnfants(parentId, enfants, apres) {
@@ -126,7 +137,7 @@ export function enMarkdown(blocsListe, retrait = '') {
 
 // ------------------------------------------------------------------ Page « objectif »
 
-const PRIORITE_COULEUR = { red: 'critique', orange: 'critique', yellow: 'important', brown: 'important', blue: 'rappel', purple: 'rappel', green: 'rappel', gray: 'rappel' };
+export const PRIORITE_COULEUR = { red: 'critique', orange: 'critique', yellow: 'important', brown: 'important', blue: 'rappel', purple: 'rappel', green: 'rappel', gray: 'rappel' };
 
 export function prioriteDepuisTexte(t) {
   const s = t.toLocaleLowerCase('fr');
@@ -136,24 +147,35 @@ export function prioriteDepuisTexte(t) {
   return null;
 }
 
+const estProjets = (b) => b.type === 'heading_2' && /^projets?$/i.test(texteRiche(b.heading_2.rich_text).trim());
+
 /**
- * Cases à cocher de la page objectifs → [{ notion_id, titre, priorite, fait }].
- * Priorité : intitulé de section le plus proche au-dessus (Critique / Important / S'en rappeler),
- * sinon couleur du texte (rouge, jaune, bleu). Les cases sous un titre de niveau 1 ou 2 qui
- * n'est pas une section de priorité (par exemple « philosophie ») gardent la dernière priorité connue.
+ * Analyse de la page objectifs → { cases, projets }.
+ * `cases` : [{ notion_id, titre, priorite, fait, parent_notion_id }] ; `projets` : [{ notion_id, texte }] (les titres de niveau 3
+ * sous le titre de niveau 2 « Projets », que l'appli y écrit pour ses projets). `parent_notion_id` = titre de projet au-dessus de la case, sinon null.
  */
-export function lireObjectifs(blocsListe) {
-  const res = [];
+export function analyserObjectifs(blocsListe) {
+  const cases = [];
+  const projets = [];
   let section = null;
+  let zoneProjets = false;
+  let projetCourant = null;
   const parcourir = (liste) => {
     for (const b of liste ?? []) {
       if (b.type === 'to_do') {
         const titre = texteRiche(b.to_do.rich_text).replace(/\s+/g, ' ').trim();
         if (titre) {
           const couleur = PRIORITE_COULEUR[couleurBloc(b)] ?? null;
-          res.push({ notion_id: b.id, titre: titre.slice(0, 300), priorite: couleur ?? section ?? 'important', fait: !!b.to_do.checked });
+          cases.push({ notion_id: b.id, titre: titre.slice(0, 300), priorite: couleur ?? section ?? 'important', fait: !!b.to_do.checked, parent_notion_id: projetCourant });
         }
-      } else {
+      } else if (b.type === 'heading_1' || b.type === 'heading_2') {
+        zoneProjets = estProjets(b);
+        projetCourant = null;
+      }
+      if (b.type === 'heading_3' && zoneProjets) {
+        projetCourant = b.id;
+        projets.push({ notion_id: b.id, texte: texteRiche(b.heading_3.rich_text).replace(/\s+/g, ' ').trim() });
+      } else if (b.type !== 'to_do' && !estProjets(b)) {
         const t = texteRiche((b[b.type] ?? {}).rich_text).trim();
         if (t && t.length < 40) {
           const p = prioriteDepuisTexte(t) ?? (/^heading/.test(b.type) ? null : PRIORITE_COULEUR[couleurBloc(b)] ?? null);
@@ -164,8 +186,17 @@ export function lireObjectifs(blocsListe) {
     }
   };
   parcourir(blocsListe);
-  return res;
+  return { cases, projets };
 }
+
+/**
+ * Cases à cocher de la page objectifs → [{ notion_id, titre, priorite, fait, parent_notion_id }].
+ * Priorité : couleur du texte (rouge, jaune, bleu), sinon intitulé de section le plus proche au-dessus
+ * (Critique / Important / S'en rappeler). Les cases sous un titre de niveau 1 ou 2 qui
+ * n'est pas une section de priorité (par exemple « philosophie ») gardent la dernière priorité connue.
+ * Les titres de projets (niveau 3 sous « Projets ») ne changent jamais la section.
+ */
+export const lireObjectifs = (blocsListe) => analyserObjectifs(blocsListe).cases;
 
 // ------------------------------------------------------------------ Page « Emploi du temps »
 

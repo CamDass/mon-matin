@@ -21,6 +21,8 @@ function etapeLocale(db, e) {
     const actuelle = ligne(db, 'taches', e.id);
     // Case Notion dont l'état change en revenant en arrière : Notion doit le savoir aussi.
     if (actuelle && l.notion_id && !!actuelle.fait !== !!l.fait) { l.notion_a_pousser = 1; notion = true; }
+    // Case écrite par l'appli dont titre, priorité ou échéance reviennent en arrière : le bloc est à remettre à jour.
+    if (actuelle && l.notion_id && l.origine !== 'notion' && ['titre', 'priorite', 'echeance'].some((k) => (actuelle[k] ?? null) !== (l[k] ?? null))) { l.notion_a_maj = 1; notion = true; }
     if (l.projet_id && !db.prepare('SELECT 1 FROM projets WHERE id = ?').get(l.projet_id)) l.projet_id = null;
   }
   const cles = Object.keys(l);

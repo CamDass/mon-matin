@@ -73,6 +73,8 @@ export function lireConfig(env = process.env, surcharges = {}) {
       maxCaracteres: Number.parseInt(env.MONMATIN_AZURE_MAX_CARACTERES ?? '', 10) > 0
         ? Number.parseInt(env.MONMATIN_AZURE_MAX_CARACTERES, 10) : MAX_CARACTERES_DEFAUT,
     },
+    // ffmpeg : mixage de la musique de fond et mise en forme de la voix.
+    ffmpeg: env.MONMATIN_FFMPEG?.trim() || 'ffmpeg',
     // Claude Code : MONMATIN_CLAUDE_BIN (chemin ou liste JSON), voir claude.js.
     claudeBin: lireBinClaude(env.MONMATIN_CLAUDE_BIN),
     // Commande du lanceur de bilan (défaut : node matin/lancer.mjs) ; les tests y mettent un faux lanceur.

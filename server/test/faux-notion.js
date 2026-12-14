@@ -8,7 +8,7 @@ export function bloc(id, type, texte, extra = {}) {
 }
 
 /** Faux Notion en mémoire : pages (titre, parent, blocs) et les routes utilisées par le script. */
-export function fauxNotion(pagesInitiales = [], { jetonValide = null } = {}) {
+export function fauxNotion(pagesInitiales = [], { jetonValide = null, sansAfter = false } = {}) {
   let n = 100;
   const pages = new Map(pagesInitiales.map((p) => [p.id, { blocs: [], ...p }]));
   const appels = [];
@@ -43,6 +43,7 @@ export function fauxNotion(pagesInitiales = [], { jetonValide = null } = {}) {
         const t = b[b.type];
         if (t?.rich_text) t.rich_text = t.rich_text.map((r) => ({ ...r, plain_text: r.plain_text ?? r.text?.content }));
       }
+      if (sansAfter && corps.after) return json(400, { message: 'body failed validation: after' });
       const i = corps.after ? p.blocs.findIndex((b) => b.id === corps.after) : -1;
       if (corps.after && i < 0) return json(404, { message: 'Could not find block to insert after' });
       p.blocs.splice(corps.after ? i + 1 : p.blocs.length, 0, ...crees);
@@ -56,9 +57,11 @@ export function fauxNotion(pagesInitiales = [], { jetonValide = null } = {}) {
       if (init.method === 'DELETE') b.archived = true;
       else {
         if (corps.archived !== undefined) b.archived = corps.archived;
-        if (corps.to_do) {
-          const rt = corps.to_do.rich_text;
-          Object.assign(b.to_do, corps.to_do, rt ? { rich_text: rt.map((r) => ({ ...r, plain_text: r.text?.content })) } : {});
+        // Texte, couleur, case cochée : tout champ du contenu du bloc (to_do, heading_3…) est fusionné.
+        const contenu = corps[b.type];
+        if (contenu) {
+          const rt = contenu.rich_text;
+          Object.assign(b[b.type], contenu, rt ? { rich_text: rt.map((r) => ({ ...r, plain_text: r.text?.content })) } : {});
         }
       }
       return json(200, b);

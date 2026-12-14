@@ -206,3 +206,14 @@ test('analyse Notion : balises et titres de rubrique gardés dans le texte du po
   assert.deepEqual(d.rubriques.map((r) => r.id), ['monde', 'informatique']);
   assert.ok(!d.texteLu.includes('§'));
 });
+
+test('fait du jour : repère, détection sans balise, amorce retirée, ordre avant le mot', () => {
+  const avec = '§§ Courrier\nRien.\n\n§§ Mot du jour\nMot du jour : alacrité. Entrain vif.\n\n§§ Fait du jour\nLe fait du jour : le miel ne périme pas.\n\n§§ Pensée\nUne phrase.';
+  const d = decouperBilan({ texte: avec, sujets: [], annonces: [] });
+  assert.deepEqual(titres(d), ['courrier', 'fait', 'mot', 'pensee']);
+  const f = d.rubriques.find((x) => x.id === 'fait');
+  assert.equal(f.titre, 'Fait du jour');
+  assert.deepEqual(f.blocs[0].paragraphes, ['Le miel ne périme pas.']);
+  const sans = decouperBilan({ texte: TEXTE.replace(/Mot du jour :?/, 'Fait du jour. Mot du jour :'), sujets: SUJETS });
+  assert.ok(sans.rubriques.some((x) => x.id === 'fait'));
+});

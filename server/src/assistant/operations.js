@@ -35,6 +35,9 @@ function dansCalendrier(ctx, d) {
 
 // ------------------------------------------------------------------ Tâches
 
+/** Id du titre du projet dans la page Notion (null si le projet n'y est pas encore). */
+const notionDuProjet = (db, projetId) => (projetId ? db.prepare('SELECT notion_id FROM projets WHERE id = ?').get(projetId)?.notion_id ?? null : null);
+
 async function creerTacheOp(ctx, p) {
   const { db } = ctx;
   const projetId = p.projet_id ?? null;
@@ -42,7 +45,7 @@ async function creerTacheOp(ctx, p) {
   const echeance = dansCalendrier(ctx, p.echeance ?? null);
   const priorite = p.priorite ?? 'important';
   let blocId = null;
-  if (ctx.notion) blocId = await creerCase(ctx.notion, { titre: p.titre, priorite });
+  if (ctx.notion) blocId = await creerCase(ctx.notion, { titre: p.titre, priorite, projetNotionId: notionDuProjet(db, projetId) });
   let tache;
   try {
     tache = transaction(db, () => {
@@ -98,7 +101,7 @@ async function modifierTacheOp(ctx, id, p) {
   if (avant.notion_id && (champs.titre !== undefined || champs.priorite !== undefined)) {
     if (!ctx.notion) refuser('Notion n’est pas configuré : la case ne peut pas être modifiée');
     if (champs.priorite !== undefined) {
-      const nid = await creerCase(ctx.notion, { titre: champs.titre ?? avant.titre, priorite: champs.priorite, fait: !!avant.fait });
+      const nid = await creerCase(ctx.notion, { titre: champs.titre ?? avant.titre, priorite: champs.priorite, fait: !!avant.fait, projetNotionId: notionDuProjet(db, avant.projet_id) });
       await archiverCase(ctx.notion, avant.notion_id, true);
       champs.notion_id = nid;
       etapes.push({ cible: 'notion', op: 'archiver', id: nid, archive: true }, { cible: 'notion', op: 'archiver', id: avant.notion_id, archive: false });

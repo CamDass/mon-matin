@@ -1,0 +1,77 @@
+// Traitements audio avec ffmpeg : niveau de la voix, préparation du morceau de fond, mélange voix + musique.
+import { spawn } from 'node:child_process';
+
+export const NIVEAU_VOIX = -16; // LUFS : volume de la voix (avec et sans musique)
+export const NIVEAU_REFERENCE = -9; // LUFS : niveau d'un morceau à « 100 % », pour que le réglage vaille quel que soit le fichier
+export const FONDU_DEBUT = 0.5; // secondes
+export const FONDU_FIN = 3;
+const DUREE_MAX_MORCEAU = 900; // secondes gardées d'un morceau (mémoire : la coupe du silence final le charge en entier)
+const DELAI_MS = 180_000;
+
+/** Lance ffmpeg et rend sa sortie d'erreur (où il écrit mesures et messages). */
+export function lancer(bin, args) {
+  return new Promise((resolve, reject) => {
+    const [commande, ...avant] = Array.isArray(bin) ? bin : [bin || 'ffmpeg'];
+    const p = spawn(commande, [...avant, '-hide_banner', '-nostdin', '-y', ...args], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    let sortie = '';
+    p.stderr.on('data', (d) => { sortie = (sortie + d).slice(-20_000); });
+    const minuterie = setTimeout(() => p.kill('SIGKILL'), DELAI_MS);
+    p.on('error', (e) => {
+      clearTimeout(minuterie);
+      reject(new Error(e.code === 'ENOENT' ? "ffmpeg n'est pas installé sur le serveur." : `ffmpeg : ${e.message}`));
+    });
+    p.on('close', (code) => {
+      clearTimeout(minuterie);
+      if (code === 0) return resolve(sortie);
+      reject(new Error(`ffmpeg a échoué : ${sortie.trim().split('\n').at(-1) ?? code}`));
+    });
+  });
+}
+
+/** { lufs (volume perçu moyen), duree (secondes) } d'un fichier audio. */
+export async function mesurer(bin, fichier) {
+  const sortie = await lancer(bin, ['-stats', '-i', fichier, '-vn', '-af', 'ebur128=framelog=verbose', '-f', 'null', '-']);
+  const lufs = Number(/Integrated loudness:\s+I:\s+(-?[\d.]+) LUFS/.exec(sortie)?.[1]);
+  const t = [...sortie.matchAll(/time=(\d+):(\d+):([\d.]+)/g)].at(-1);
+  const duree = t ? Number(t[1]) * 3600 + Number(t[2]) * 60 + Number(t[3]) : 0;
+  if (!Number.isFinite(lufs) || !(duree > 0)) throw new Error('fichier audio illisible.');
+  return { lufs, duree };
+}
+
+const COUPE_SILENCE = 'silenceremove=start_periods=1:start_threshold=-50dB';
+const SANS_SILENCE_AUX_BOUTS = `${COUPE_SILENCE},areverse,${COUPE_SILENCE},areverse`;
+
+/**
+ * Voix finale : les sujets (un fichier chacun) sans leurs silences de bord, séparés par `pause` secondes pleines,
+ * au niveau NIVEAU_VOIX (limiteur contre la saturation). `brut` : la voix entière, pour la mesure.
+ */
+export async function assemblerVoix(bin, { sujets, brut, sortie, pause }) {
+  const { lufs } = await mesurer(bin, brut);
+  const filtre = sujets.map((_, i) => `[${i}:a]${SANS_SILENCE_AUX_BOUTS}${i < sujets.length - 1 ? `,apad=pad_dur=${pause}` : ''}[s${i}]`);
+  filtre.push(`${sujets.map((_, i) => `[s${i}]`).join('')}concat=n=${sujets.length}:v=0:a=1,`
+    + `volume=${(NIVEAU_VOIX - lufs).toFixed(2)}dB,alimiter=limit=0.89:level=false[v]`);
+  await lancer(bin, [...sujets.flatMap((f) => ['-i', f]), '-filter_complex', filtre.join(';'), '-map', '[v]',
+    '-c:a', 'libmp3lame', '-b:a', '128k', '-f', 'mp3', sortie]);
+}
+
+/** Morceau importé → FLAC sans silence au début ni à la fin (boucle sans trou). → { lufs, duree } */
+export async function preparerMorceau(bin, entree, sortie) {
+  await lancer(bin, ['-t', String(DUREE_MAX_MORCEAU), '-i', entree, '-vn', '-af', SANS_SILENCE_AUX_BOUTS,
+    '-ar', '44100', '-ac', '2', '-c:a', 'flac', '-f', 'flac', sortie]);
+  return mesurer(bin, sortie);
+}
+
+/** Voix + morceau en boucle, à `volume` % ; la musique finit en même temps que la voix. */
+export async function melanger(bin, { voix, morceau, sortie, volume, lufsMorceau }) {
+  const { duree } = await mesurer(bin, voix);
+  const gain = (NIVEAU_REFERENCE - lufsMorceau + 20 * Math.log10(Math.max(volume, 0.1) / 100)).toFixed(2);
+  const d = duree.toFixed(3);
+  const filtre = [
+    '[0:a]aresample=44100,pan=stereo|c0=c0|c1=c0[v]',
+    `[1:a]atrim=duration=${d},volume=${gain}dB,afade=t=in:d=${FONDU_DEBUT},`
+      + `afade=t=out:st=${Math.max(0, duree - FONDU_FIN).toFixed(3)}:d=${FONDU_FIN}[m]`,
+    '[v][m]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.97:level=false[s]',
+  ].join(';');
+  await lancer(bin, ['-i', voix, '-stream_loop', '-1', '-i', morceau, '-filter_complex', filtre, '-map', '[s]',
+    '-c:a', 'libmp3lame', '-b:a', '128k', '-f', 'mp3', sortie]);
+}

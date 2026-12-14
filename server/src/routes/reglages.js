@@ -5,6 +5,7 @@ import * as v from '../valider.js';
 import { lireCleServiceGoogle } from '../google.js';
 import { transaction } from '../db.js';
 import { idPage } from '../notion.js';
+import { TAILLE_MAX_MORCEAU } from '../musique.js';
 
 const URL_GEOCODAGE = 'https://geocoding-api.open-meteo.com/v1/search';
 
@@ -24,6 +25,7 @@ export function lireReglages(app) {
     meteo: r.meteo(),
     too_good_to_go: r.tooGoodToGo(),
     voix: app.audio.etatPublic(),
+    musique: app.musique.etatPublic(),
   };
 }
 
@@ -73,6 +75,29 @@ export function enregistrer(r) {
   r.post('/api/reglages/voix/regenerer', async ({ app, maintenant }) => {
     await app.audio.regenerer(maintenant());
     return app.audio.etatPublic();
+  });
+
+  // ------------------------------------------------------------------ Musique de fond du podcast
+  r.get('/api/reglages/musique', ({ app }) => app.musique.etatPublic());
+
+  // Corps : le fichier MP3 lui-même. Le type « audio/mpeg » impose une pré-requête aux autres sites (refusée).
+  r.post('/api/reglages/musique', async ({ app, corps, req, query, maintenant }) => {
+    if (!/^audio\/(mpeg|mp3)\b/i.test(req.headers['content-type'] ?? '')) throw new ErreurHttp(415, 'Choisis un fichier MP3.');
+    // eslint-disable-next-line no-control-regex
+    const nom = String(query.get('nom') ?? '').replace(/[\u0000-\u001f]/g, '').trim();
+    await app.musique.importer(corps, nom, maintenant());
+    return app.musique.etatPublic();
+  }, { brut: TAILLE_MAX_MORCEAU });
+
+  r.put('/api/reglages/musique', ({ app, corps, maintenant }) => {
+    v.objet(corps);
+    app.musique.reglerVolume(corps.volume, maintenant());
+    return app.musique.etatPublic();
+  });
+
+  r.delete('/api/reglages/musique', async ({ app }) => {
+    await app.musique.retirer();
+    return app.musique.etatPublic();
   });
 
   r.get('/api/reglages/google', ({ app }) => etatGoogle(app));

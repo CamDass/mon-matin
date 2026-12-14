@@ -62,8 +62,8 @@ export function majPartielle(db, table, id, champs) {
 
 /**
  * Met à jour une tâche (`avant` = sa version actuelle). `fait` (booléen ou undefined) règle fait / fait_le ;
- * une case venue de Notion dont l'état change est marquée « à pousser ». Renvoie vrai si elle l'est :
- * l'appelant lance alors app.pousserNotion().
+ * une case liée à Notion dont l'état change est marquée « à pousser », une case écrite par l'appli dont le titre, la priorité
+ * ou l'échéance changent « à mettre à jour ». Renvoie vrai si l'une l'est : l'appelant lance alors app.pousserNotion().
  */
 export function majTache(db, avant, champs, fait) {
   const c = { ...champs };
@@ -73,21 +73,44 @@ export function majTache(db, avant, champs, fait) {
     const notionId = db.prepare('SELECT notion_id FROM taches WHERE id = ?').get(avant.id)?.notion_id ?? null;
     if (notionId && fait !== avant.fait) c.notion_a_pousser = 1;
   }
+  // Case écrite par l'appli (origine ≠ notion) : titre, priorité (couleur) ou échéance modifiés → bloc à mettre à jour.
+  const lien = db.prepare('SELECT notion_id, origine FROM taches WHERE id = ?').get(avant.id);
+  if (lien?.notion_id && lien.origine !== 'notion' && ['titre', 'priorite', 'echeance'].some((k) => c[k] !== undefined && c[k] !== avant[k])) c.notion_a_maj = 1;
   transaction(db, () => {
     majPartielle(db, 'taches', avant.id, c);
     for (const p of new Set([avant.projet_id, c.projet_id].filter(Boolean))) toucherProjet(db, p);
   });
-  return !!c.notion_a_pousser;
+  return !!(c.notion_a_pousser || c.notion_a_maj);
 }
 
 /**
  * Supprime une tâche ; par défaut une case Notion ne se supprime que dans Notion (409).
  * `forcer` : l'appelant a déjà archivé la case dans Notion (assistant des notes) et ne retire que la ligne locale.
+ * Une tâche écrite par l'appli et liée à Notion met son bloc en file d'archivage. Renvoie vrai dans ce cas (l'appelant lance app.pousserNotion()).
  */
 export function supprimerTache(db, t, { forcer = false } = {}) {
   if (t.origine === 'notion' && !forcer) throw new ErreurHttp(409, 'cette tâche vient de ta page Notion « objectif » : supprime-la dans Notion');
-  db.prepare('DELETE FROM taches WHERE id = ?').run(t.id);
+  const nid = forcer ? null : db.prepare('SELECT notion_id FROM taches WHERE id = ?').get(t.id)?.notion_id ?? null;
+  transaction(db, () => {
+    if (nid) db.prepare('INSERT OR IGNORE INTO notion_a_archiver (notion_id) VALUES (?)').run(nid);
+    db.prepare('DELETE FROM taches WHERE id = ?').run(t.id);
+  });
   if (t.projet_id) toucherProjet(db, t.projet_id);
+  return !!nid;
+}
+
+/** Supprime un projet et ses tâches ; les blocs Notion liés (titre, cases) sont mis en file d'archivage. Renvoie vrai s'il y en a. */
+export function supprimerProjet(db, id) {
+  return transaction(db, () => {
+    const liens = [
+      db.prepare('SELECT notion_id FROM projets WHERE id = ?').get(id)?.notion_id,
+      ...db.prepare('SELECT notion_id FROM taches WHERE projet_id = ?').all(id).map((l) => l.notion_id),
+    ].filter(Boolean);
+    for (const nid of liens) db.prepare('INSERT OR IGNORE INTO notion_a_archiver (notion_id) VALUES (?)').run(nid);
+    db.prepare('DELETE FROM taches WHERE projet_id = ?').run(id);
+    db.prepare('DELETE FROM projets WHERE id = ?').run(id);
+    return liens.length > 0;
+  });
 }
 
 /** Tâches du jour : non faites, critiques puis importantes, échéance la plus proche d'abord (5 max). */

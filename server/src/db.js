@@ -159,6 +159,16 @@ const MIGRATIONS = [
   ALTER TABLE evenements ADD COLUMN google_a_pousser INTEGER NOT NULL DEFAULT 0;
   CREATE INDEX evenements_google ON evenements(google_agenda, google_id);
   `,
+  // 6 : tâches et projets de l'appli envoyés dans la page Notion « Objectifs » (id du bloc, mise à jour à envoyer, blocs à archiver)
+  `
+  ALTER TABLE projets ADD COLUMN notion_id TEXT;
+  ALTER TABLE projets ADD COLUMN notion_a_maj INTEGER NOT NULL DEFAULT 0;
+  CREATE UNIQUE INDEX projets_notion ON projets(notion_id) WHERE notion_id IS NOT NULL;
+  ALTER TABLE taches ADD COLUMN notion_a_maj INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE notion_a_archiver (
+    notion_id TEXT PRIMARY KEY
+  );
+  `,
 ];
 
 /** Ouvre (et crée si besoin) la base MONMATIN_DATA/mon-matin.db, applique les migrations. */
@@ -229,7 +239,7 @@ export function ecrireParametre(db, cle, valeur) {
 export function viderBase(db) {
   transaction(db, () => {
     for (const t of ['taches', 'projets', 'idees', 'validations', 'bilans', 'evenements', 'vacances',
-      'travail_plages', 'travail_repos', 'travail_inconnu', 'assistant_actions', 'assistant_notes', 'notes', 'parametres']) {
+      'travail_plages', 'travail_repos', 'travail_inconnu', 'assistant_actions', 'assistant_notes', 'notes', 'parametres', 'notion_a_archiver']) {
       db.exec(`DELETE FROM ${t}`);
     }
   });

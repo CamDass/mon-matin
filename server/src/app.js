@@ -4,14 +4,14 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { ouvrirBase } from './db.js';
-import { lireMaintenant } from './dates.js';
-import { ErreurHttp, lireCorpsJson, Routeur } from './router.js';
+import { iso, lireMaintenant } from './dates.js';
+import { ErreurHttp, lireCorpsBrut, lireCorpsJson, Routeur } from './router.js';
 import { resoudreChemin, servirFichier } from './statique.js';
 import { rafraichirAgenda } from './agenda.js';
 import { clientNotion } from './notion.js';
 import { clientGoogle } from './google.js';
 import { synchroniserGoogle } from './synchro-google.js';
-import { pousserTaches, synchroniserNotion } from './synchro-notion.js';
+import { envoyerVersNotion, synchroniserNotion } from './synchro-notion.js';
 import * as accueil from './routes/accueil.js';
 import * as bilans from './routes/bilans.js';
 import * as projets from './routes/projets.js';
@@ -28,6 +28,7 @@ import { creerBilan } from './bilan-quotidien.js';
 import { creerSynchroBilans } from './bilans-notion.js';
 import { creerAssistantNote } from './assistant/index.js';
 import { creerAudioPodcast } from './podcast-audio.js';
+import { creerMusique } from './musique.js';
 
 export const EN_TETES_SECURITE = {
   'X-Content-Type-Options': 'nosniff',
@@ -149,12 +150,20 @@ export function creerApp(config) {
         .finally(() => { etat.notionEnCours = null; });
       return etat.notionEnCours;
     },
-    /** Envoie tout de suite les coches faites dans l'appli (sans attendre la synchro). */
+    /**
+     * Envoie tout de suite, sans attendre la synchro : coches, mises à jour, archivages, et tâches / projets créés dans l'appli
+     * (page Objectifs). À lancer sans attendre (la réponse HTTP n'en dépend pas) ; ne lève jamais. Les erreurs vont dans l'état
+     * de synchro (Réglages) et l'élément reste en attente pour la synchro suivante.
+     */
     pousserNotion() {
-      const { jeton } = reglages.notion();
-      if (!jeton) return Promise.resolve();
-      return pousserTaches(db, app.clientNotion(jeton))
-        .then((erreurs) => { if (erreurs.length && config.journal) console.error(`notion : ${erreurs.join(' ; ')}`); })
+      const notion = reglages.notion();
+      if (!notion.jeton) return Promise.resolve();
+      return envoyerVersNotion(db, notion, config.fetch ? { fetch: config.fetch } : {})
+        .then((erreurs) => {
+          if (!erreurs.length) return;
+          etat.notion = { ...(etat.notion ?? {}), ok: false, erreurs, le: iso() };
+          if (config.journal) console.error(`notion : ${erreurs.join(' ; ')}`);
+        })
         .catch(() => {});
     },
     /** (Re)démarre la synchro Notion toutes les 10 min d'après la configuration effective (sans redémarrage). */
@@ -182,7 +191,8 @@ export function creerApp(config) {
       if (!m || !egalTempsConstant(m[1].trim(), jetonAgents)) throw new ErreurHttp(401, 'jeton agents manquant ou invalide');
     }
 
-    const corps = AVEC_CORPS.has(req.method) ? await lireCorpsJson(req) : {};
+    let corps = {};
+    if (AVEC_CORPS.has(req.method)) corps = route.brut ? await lireCorpsBrut(req, route.brut) : await lireCorpsJson(req);
     const ctx = {
       req,
       params,
@@ -271,7 +281,7 @@ export function creerApp(config) {
   });
   serveur.keepAliveTimeout = 5000;
   serveur.headersTimeout = 15000;
-  serveur.requestTimeout = 30000;
+  serveur.requestTimeout = 120000; // envoi d'un morceau de musique depuis le téléphone
 
   app.serveur = serveur;
   app.claude = creerClaude({ config, reglages });
@@ -280,7 +290,9 @@ export function creerApp(config) {
   /** Bilans lus dans la page Notion (source « notion » des réglages du bilan). */
   app.bilanNotion = creerSynchroBilans({ db, config, reglages, app });
   /** Audio du podcast fabriqué par Azure AI Speech (inactif sans SPEECH_KEY). */
-  app.audio = creerAudioPodcast({ db, config });
+  app.audio = creerAudioPodcast({ db, config, apresGeneration: (date) => app.musique.preparer(date) });
+  /** Musique de fond : version « voix + musique » de chaque podcast (ffmpeg). */
+  app.musique = creerMusique({ db, config });
   app.assistantNote = creerAssistantNote({ db, config, reglages, claude: app.claude, app });
 
   /** Démarre l'écoute (port 0 = port libre, utile aux tests). */
@@ -310,6 +322,7 @@ export function creerApp(config) {
     app.bilan.arreter();
     app.bilanNotion.arreter();
     app.audio.arreter();
+    app.musique.arreter();
     const fermerBase = () => {
       try { db.close(); } catch { /* déjà fermée */ }
       resolve();

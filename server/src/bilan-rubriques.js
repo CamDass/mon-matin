@@ -20,6 +20,7 @@ const RUBRIQUES = [
   { id: 'france', titre: 'France', noms: ['france'] },
   { id: 'informatique', titre: 'Informatique', noms: ['informatique', 'tech', 'numerique'] },
   { id: 'courrier', titre: 'Courrier', noms: ['courrier', 'courrier du jour', 'mails', 'mail', 'gmail'] },
+  { id: 'fait', titre: 'Fait du jour', noms: ['fait', 'fait du jour', 'le fait du jour'] },
   { id: 'mot', titre: 'Mot du jour', noms: ['mot', 'mot du jour'] },
   { id: 'pensee', titre: 'Pensée', noms: ['pensee', 'pensee du jour', 'citation'] },
 ];
@@ -30,12 +31,13 @@ const rangAffichage = (id) => {
   if (id === 'ouverture') return -1;
   const i = ORDRE_AFFICHAGE.indexOf(id);
   if (i >= 0) return i;
+  if (id === 'fait') return 19;
   if (id === 'mot') return 20;
   if (id === 'pensee') return 21;
   return 10;
 };
 /** Ordre habituel dans le podcast, pour les repères faibles. */
-const ORDRE_PODCAST = ['meteo', 'monde', 'france', 'informatique', 'journee', 'objectifs', 'courrier', 'mot', 'pensee'];
+const ORDRE_PODCAST = ['meteo', 'monde', 'france', 'informatique', 'journee', 'objectifs', 'courrier', 'fait', 'mot', 'pensee'];
 
 /** Le texte est-il un nom de rubrique connu (« Météo », « Mot du jour »…) ? Sert aux titres Notion. */
 export function estNomRubrique(texte) {
@@ -166,6 +168,7 @@ const FORTS = [
   ['informatique', /^(en informatique|cote tech|en tech|cote informatique|cote numerique)\b/],
   ['journee', /^(ta|ma) journee\b/],
   ['objectifs', /^(cote )?objectifs?\b/],
+  ['fait', /^(le )?fait du jour\b/],
   ['mot', /^(le )?mot du jour\b/],
   ['pensee', /^(une pensee|une citation|pour finir|cote pensee)\b/],
 ];
@@ -188,6 +191,7 @@ const AMORCES = {
   informatique: /^(en informatique|cote tech|en tech|cote informatique)(, \w+ (points?|sujets?|infos?|nouvelles?))?$/,
   journee: /^(ta|ma) journee$/,
   objectifs: /^(cote )?objectifs?$/,
+  fait: /^(le )?fait du jour$/,
   mot: /^(le )?mot du jour$/,
 };
 

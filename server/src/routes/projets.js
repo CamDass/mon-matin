@@ -5,7 +5,7 @@ import { ErreurHttp, reponse } from '../router.js';
 import * as v from '../valider.js';
 import {
   creerIdee, creerProjet, creerTache, lireIdee, lireProjet, lireTache, listerIdees, listerProjets, listerTaches,
-  majPartielle, majTache, supprimerTache, toucherProjet,
+  majPartielle, majTache, supprimerProjet, supprimerTache,
 } from '../modeles.js';
 
 const introuvable = (quoi) => new ErreurHttp(404, `${quoi} introuvable`);
@@ -21,7 +21,7 @@ export function enregistrer(r) {
     return listerProjets(db, { statut });
   });
 
-  r.post('/api/projets', ({ db, corps }) => {
+  r.post('/api/projets', ({ db, corps, app }) => {
     v.objet(corps);
     const projet = creerProjet(db, {
       titre: v.texte(corps.titre, 'titre', { requis: true, max: 200 }),
@@ -32,6 +32,7 @@ export function enregistrer(r) {
       statut: v.choix(corps.statut, 'statut', v.STATUTS_PROJET) ?? 'a_demarrer',
       avancement_manuel: v.entier(corps.avancement_manuel, 'avancement_manuel', { min: 0, max: 100 }) ?? null,
     });
+    app?.pousserNotion?.(); // envoi dans Notion en arrière-plan (rattrapé à la synchro si échec)
     return reponse(201, projet);
   });
 
@@ -41,7 +42,7 @@ export function enregistrer(r) {
     return { ...p, taches: listerTaches(db, { projet: p.id }) };
   });
 
-  r.patch('/api/projets/:id', ({ db, params, corps }) => {
+  r.patch('/api/projets/:id', ({ db, params, corps, app }) => {
     v.objet(corps);
     if (!lireProjet(db, params.id)) throw introuvable('projet');
     const champs = {
@@ -54,16 +55,17 @@ export function enregistrer(r) {
       avancement_manuel: v.entier(corps.avancement_manuel, 'avancement_manuel', { min: 0, max: 100 }),
     };
     if (champs.titre === null) throw new ErreurHttp(400, '« titre » ne peut pas être vide');
-    majPartielle(db, 'projets', params.id, { ...champs, maj_le: iso() });
+    // Titre, priorité (couleur) ou échéance changés : le titre du projet dans Notion est à mettre à jour.
+    const lie = db.prepare('SELECT titre, priorite, echeance, notion_id FROM projets WHERE id = ?').get(params.id);
+    const change = lie.notion_id && ['titre', 'priorite', 'echeance'].some((k) => champs[k] !== undefined && champs[k] !== lie[k]);
+    majPartielle(db, 'projets', params.id, { ...champs, maj_le: iso(), ...(change ? { notion_a_maj: 1 } : {}) });
+    if (change || !lie.notion_id) app?.pousserNotion?.();
     return lireProjet(db, params.id);
   });
 
-  r.delete('/api/projets/:id', ({ db, params }) => {
+  r.delete('/api/projets/:id', ({ db, params, app }) => {
     if (!lireProjet(db, params.id)) throw introuvable('projet');
-    transaction(db, () => {
-      db.prepare('DELETE FROM taches WHERE projet_id = ?').run(params.id);
-      db.prepare('DELETE FROM projets WHERE id = ?').run(params.id);
-    });
+    if (supprimerProjet(db, params.id)) app?.pousserNotion?.();
     return { ok: true };
   });
 
@@ -74,7 +76,7 @@ export function enregistrer(r) {
     return listerTaches(db, { projet, fait });
   });
 
-  r.post('/api/taches', ({ db, corps }) => {
+  r.post('/api/taches', ({ db, corps, app }) => {
     v.objet(corps);
     const projetId = v.texte(corps.projet_id, 'projet_id', { max: 64 }) ?? null;
     verifierProjetExiste(db, projetId);
@@ -86,6 +88,7 @@ export function enregistrer(r) {
       duree_min: v.entier(corps.duree_min, 'duree_min', { min: 1, max: 1440 }) ?? null,
       note: v.texte(corps.note, 'note', { max: 5000 }) ?? null,
     });
+    app?.pousserNotion?.();
     return reponse(201, tache);
   });
 
@@ -108,17 +111,16 @@ export function enregistrer(r) {
       note: v.texte(corps.note, 'note', { max: 5000 }),
       ordre: corps.ordre === null ? undefined : v.entier(corps.ordre, 'ordre', { min: -1e9, max: 1e9 }),
     };
-    // Case venue de Notion : on coche aussi dans Notion (en arrière-plan, réessayé à la synchro suivante).
-    if (majTache(db, avant, champs, fait)) app?.pousserNotion?.();
-
-
+    // Case liée à Notion : on la met à jour aussi dans Notion (en arrière-plan, réessayé à la synchro suivante).
+    majTache(db, avant, champs, fait);
+    app?.pousserNotion?.(); // coche, mise à jour du bloc, ou envoi d'une tâche pas encore dans Notion
     return lireTache(db, params.id);
   });
 
-  r.delete('/api/taches/:id', ({ db, params }) => {
+  r.delete('/api/taches/:id', ({ db, params, app }) => {
     const t = lireTache(db, params.id);
     if (!t) throw introuvable('tâche');
-    supprimerTache(db, t);
+    if (supprimerTache(db, t)) app?.pousserNotion?.(); // le bloc Notion est archivé en arrière-plan
     return { ok: true };
   });
 
@@ -154,7 +156,7 @@ export function enregistrer(r) {
     return { ok: true };
   });
 
-  r.post('/api/idees/:id/convertir', ({ db, params, corps }) => {
+  r.post('/api/idees/:id/convertir', ({ db, params, corps, app }) => {
     v.objet(corps);
     const idee = lireIdee(db, params.id);
     if (!idee) throw introuvable('idée');
@@ -164,12 +166,14 @@ export function enregistrer(r) {
     const texte = idee.texte;
     const titre = texte.length > 200 ? `${texte.slice(0, 197).trimEnd()}…` : texte;
     const long = texte.length > 200 ? texte : null;
-    return transaction(db, () => {
+    const resultat = transaction(db, () => {
       const cree = vers === 'tache'
         ? creerTache(db, { titre, priorite, note: long })
         : creerProjet(db, { titre, priorite, description: long });
       db.prepare('UPDATE idees SET archivee = 1, convertie_type = ?, convertie_id = ? WHERE id = ?').run(vers, cree.id, idee.id);
       return { idee: lireIdee(db, idee.id), [vers]: cree };
     });
+    app?.pousserNotion?.();
+    return resultat;
   });
 }

@@ -90,14 +90,14 @@ Le **bilan** est l'objet produit par l'agent de synthèse : format `agents/schem
 
 ### Projets, tâches, idées
 - `GET /api/projets[?statut=en_cours]` → `Projet[]` (non terminés d'abord, puis priorité, puis échéance).
-- `POST /api/projets` `{ titre, priorite?, description?, echeance?, prochaine_action?, statut? }` → `Projet` (201).
+- `POST /api/projets` `{ titre, priorite?, description?, echeance?, prochaine_action?, statut? }` → `Projet` (201). Avec Notion connecté, le projet est ajouté en arrière-plan à la page Objectifs (titre de niveau 3 sous « Projets ») ; renommer ou changer échéance / priorité met le titre à jour.
 - `GET /api/projets/:id` → `Projet & { taches: Tache[] }`.
 - `PATCH /api/projets/:id` (champs modifiables : titre, description, priorite, statut, echeance, prochaine_action, avancement_manuel) → `Projet`.
-- `DELETE /api/projets/:id` → `{ "ok": true }` (les tâches du projet sont supprimées).
+- `DELETE /api/projets/:id` → `{ "ok": true }` (les tâches du projet sont supprimées ; avec Notion, le titre du projet et ses cases y sont archivés en arrière-plan).
 - `GET /api/taches[?projet=<id>|aucun][&fait=0|1]` → `Tache[]`.
-- `POST /api/taches` `{ titre, priorite?, projet_id?, echeance?, duree_min?, note? }` → `Tache` (201).
-- `PATCH /api/taches/:id` (titre, priorite, fait, projet_id, echeance, duree_min, note, ordre) → `Tache` ; `fait: true` remplit `fait_le`. Sur une tâche `origine: "notion"`, changer `fait` coche ou décoche la case dans Notion (envoi immédiat, sinon à la synchro suivante).
-- `DELETE /api/taches/:id` → `{ "ok": true }` ; 409 pour une tâche venue de Notion (à supprimer dans Notion).
+- `POST /api/taches` `{ titre, priorite?, projet_id?, echeance?, duree_min?, note? }` → `Tache` (201). Avec Notion connecté, la tâche est ajoutée en arrière-plan à la page Objectifs comme case à cocher colorée (rouge / jaune / bleu selon la priorité), sous l'intitulé de sa priorité ou sous le titre de son projet, avec l'échéance dans le texte (« — avant le 28 février 2027 »). Elle garde `origine: "appli"` ; la réponse n'attend pas Notion. Sans réponse de Notion, l'envoi est repris à la synchro suivante.
+- `PATCH /api/taches/:id` (titre, priorite, fait, projet_id, echeance, duree_min, note, ordre) → `Tache` ; `fait: true` remplit `fait_le`. Sur une tâche liée à Notion (case lue dans Notion, ou envoyée par l'appli), changer `fait` coche ou décoche la case, et changer `titre`, `priorite` ou `echeance` d'une tâche envoyée par l'appli met la case à jour (texte et couleur), en envoi immédiat sinon à la synchro suivante.
+- `DELETE /api/taches/:id` → `{ "ok": true }` ; 409 pour une tâche venue de Notion (à supprimer dans Notion). Une tâche envoyée par l'appli est supprimée et sa case archivée dans Notion en arrière-plan.
 - `GET /api/idees[?archivee=0|1]` → `Idee[]`.
 - `POST /api/idees` `{ texte, tags? }` → `Idee` (201).
 - `PATCH /api/idees/:id` (texte, tags, archivee) → `Idee`. `DELETE /api/idees/:id`.
@@ -128,7 +128,7 @@ Un arbre de petits appels Claude Code (modèle Haiku par défaut, réglage `assi
 
 ### Notion
 - `GET /api/notion` → `{ "configure": bool, "pages": { "objectifs", "emploi_du_temps", "memoire" }, "derniere": { ok, erreurs, objectifs, emploi_du_temps, le }|null }`.
-- `POST /api/notion/synchroniser` → lance la synchro tout de suite (sinon toutes les 10 min) → même objet que `derniere`.
+- `POST /api/notion/synchroniser` → lance la synchro tout de suite (sinon toutes les 10 min) → même objet que `derniere`. Elle commence par envoyer les tâches et projets de l'appli pas encore dans Notion ; `envoi: { taches, projets, reprises }` n'apparaît que si quelque chose est parti. Les erreurs d'envoi (immédiat ou synchro) sont dans `erreurs` / `ok`.
 - Objectifs : une case à cocher = une tâche ; priorité tirée de la section (Critique / Important / S'en rappeler) ou de la couleur. Emploi du temps : lignes « Lundi 2 : 09:30 à 19:00 », « Mardi 1er décembre : repos », « Jeudi 3 au dimanche 6 décembre : inconnu », section vacances.
 
 ### Installation (Claude)
