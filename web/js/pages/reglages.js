@@ -14,9 +14,9 @@ const ETAPES = {
   voix: 'Version audio',
 };
 
-// Icônes raster de la coquille (fichiers de web/icons), à la même taille que les icônes SVG.
-const iconeImage = (nom) => h('img', {
-  class: 'icone', src: `icons/${nom}`, alt: '', width: 20, height: 20, 'aria-hidden': 'true',
+// Icônes raster de la coquille (fichiers de web/icons), avec une taille réglable selon le dessin.
+const iconeImage = (nom, taille = 20) => h('img', {
+  class: 'icone', src: `icons/${nom}`, alt: '', width: taille, height: taille, 'aria-hidden': 'true',
 });
 
 // Sections repliées par défaut : on les ouvre en touchant leur titre.
@@ -791,7 +791,7 @@ export async function afficher(ctx) {
     minuteurs.push(() => clearTimeout(lecture));
     lire();
 
-    return section(iconeImage('maj.png'), 'Mise à jour', explication, statut, detail, msg.el, h('div', { class: 'ins-actions' }, bouton), details);
+    return section(iconeImage('maj.png', 16), 'Mise à jour', explication, statut, detail, msg.el, h('div', { class: 'ins-actions' }, bouton), details);
   }
 
   groupeAppli = h('div', { class: 'ins-groupe' }, sectionAssistant(), sectionAssistantNotes(), sectionAPropos(), sectionMeteo(), sectionTgtg());
