@@ -3,7 +3,7 @@
 // - /api en GET : réseau d'abord, copie de secours en cache (horodatée) ; la réponse de secours porte
 //   l'en-tête X-Monmatin-Hors-Ligne pour que l'appli affiche « Hors ligne, données du HH:MM ».
 // - /api en POST/PATCH/PUT/DELETE : jamais de cache. /audio/ : réseau uniquement. maquette/ : jamais en cache.
-const VERSION = 'monmatin-coque-v40';
+const VERSION = 'monmatin-coque-v41';
 const CACHE_API = 'monmatin-api-v1';
 const COQUE = [
   './',
@@ -23,6 +23,7 @@ const COQUE = [
   'js/pages/valider.js',
   'js/pages/bienvenue.js',
   'js/pages/reglages.js',
+  'js/pages/reglages-notifications.js',
   'js/pages/installation-commun.js',
   'icons/icon-192.png',
   'fonts/figtree-latin.woff2',
@@ -84,6 +85,32 @@ async function coque(e) {
     return enCache || Response.error();
   }
 }
+
+// Notifications envoyées par le serveur (voir server/src/notifications.js).
+self.addEventListener('push', (e) => {
+  let m = {};
+  try {
+    m = e.data.json();
+  } catch {}
+  e.waitUntil(self.registration.showNotification(m.titre || 'Mon matin', {
+    body: m.corps || '',
+    tag: m.tag,
+    icon: 'icons/icon-192.png',
+    badge: 'icons/icon-192.png',
+    data: { url: m.url || './' },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || './', self.registration.scope).href;
+  e.waitUntil((async () => {
+    const [fenetre] = await self.clients.matchAll({ type: 'window' });
+    if (!fenetre) return self.clients.openWindow(url);
+    await fenetre.focus();
+    return fenetre.navigate(url);
+  })());
+});
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);

@@ -692,6 +692,17 @@ body.plein-ecran .toasts { bottom: calc(env(safe-area-inset-bottom) + 10px); }
 /* Réglages */
 .ins-reglages, .ins-groupe { display: grid; gap: 4px; }
 .ins-section h3 { font-size: 1.1rem; margin-bottom: 10px; }
+details.ins-section { padding-top: 4px; padding-bottom: 4px; }
+details.ins-section[open] { padding-bottom: 14px; }
+details.ins-section > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 0; color: var(--texte); }
+details.ins-section > summary::-webkit-details-marker { display: none; }
+details.ins-section > summary h3 { margin: 0; }
+details.ins-section[open] > summary { margin-bottom: 8px; }
+details.ins-section[open] > summary .fleche { transform: rotate(225deg); margin-bottom: -3px; }
+.ins-heures { display: flex; gap: 12px; flex-wrap: wrap; }
+.ins-heures > * { flex: 1 1 130px; }
+.ins-appareil { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.ins-appareil > span { min-width: 0; overflow-wrap: anywhere; }
 .ins-sep { border: 0; border-top: 1px solid var(--ligne); margin: 14px 0; }
 .ins-suivi-statut { margin: 0 0 4px; font-weight: 600; }
 .ins-suivi-statut:empty { display: none; }

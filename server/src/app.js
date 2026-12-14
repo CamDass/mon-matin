@@ -21,6 +21,8 @@ import * as notes from './routes/notes.js';
 import * as installation from './routes/installation.js';
 import * as reglagesRoutes from './routes/reglages.js';
 import * as majRoutes from './routes/maj.js';
+import * as notificationsRoutes from './routes/notifications.js';
+import { creerNotifications } from './notifications.js';
 import { creerMaj } from './maj.js';
 import { creerReglages } from './reglages.js';
 import { creerClaude } from './claude.js';
@@ -70,7 +72,7 @@ export function creerApp(config) {
   fs.mkdirSync(path.join(config.dossierDonnees, 'bilans'), { recursive: true });
 
   const routeur = new Routeur();
-  for (const m of [accueil, bilans, projets, planning, validations, notes, installation, reglagesRoutes, majRoutes]) m.enregistrer(routeur);
+  for (const m of [accueil, bilans, projets, planning, validations, notes, installation, reglagesRoutes, majRoutes, notificationsRoutes]) m.enregistrer(routeur);
 
   const reglages = creerReglages(db, config);
   const etat = {
@@ -297,6 +299,7 @@ export function creerApp(config) {
   /** Météo du jour écrite dans Notion (inactif sans OPENWEATHER_API_KEY). */
   app.meteoNotion = creerMeteo({ db, config, reglages, app });
   app.assistantNote = creerAssistantNote({ db, config, reglages, claude: app.claude, app });
+  app.notifications = creerNotifications({ db, config, app });
 
   /** Démarre l'écoute (port 0 = port libre, utile aux tests). */
   app.demarrer = (port = config.port, hote = config.hote) => new Promise((resolve, reject) => {
@@ -313,6 +316,7 @@ export function creerApp(config) {
       app.bilanNotion.demarrer(); // d'abord : lance la détection de la source, que le planificateur attend
       app.bilan.demarrer();
       app.meteoNotion.demarrer();
+      app.notifications.demarrer();
       app.audio.demander().catch(() => {}); // rattrape un audio manquant (redémarrage en cours de journée)
       resolve(serveur.address());
     });
@@ -328,6 +332,7 @@ export function creerApp(config) {
     app.meteoNotion.arreter();
     app.audio.arreter();
     app.musique.arreter();
+    app.notifications.arreter();
     const fermerBase = () => {
       try { db.close(); } catch { /* déjà fermée */ }
       resolve();

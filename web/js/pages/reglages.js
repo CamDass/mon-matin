@@ -1,10 +1,11 @@
-// Réglages : Notion, Claude, assistant, À propos de toi, bilan du matin, météo, Too Good To Go.
+// Réglages : Notion, Claude, assistant, À propos de toi, bilan du matin, notifications, météo, Too Good To Go.
 import { h, remplir, toast, confirmer, quand, isoDate, heureDe, lienExterne } from '../ui.js';
 import { api } from '../api.js';
 import {
   champTexte, champZone, champAPropos, messages, occupe, copiable,
   formulaireNotion, listePages, panneauClaude,
 } from './installation-commun.js';
+import { sectionNotifications } from './reglages-notifications.js';
 
 const ETAPES = {
   preparation: 'Préparation des données',
@@ -13,7 +14,9 @@ const ETAPES = {
   voix: 'Version audio',
 };
 
-const section = (titre, ...contenu) => h('article', { class: 'carte ins-section' }, h('h3', {}, titre), ...contenu);
+// Sections repliées par défaut : on les ouvre en touchant leur titre.
+const section = (titre, ...contenu) => h('details', { class: 'carte ins-section' },
+  h('summary', {}, h('h3', {}, titre), h('span', { class: 'fleche', 'aria-hidden': 'true' })), ...contenu);
 
 export async function afficher(ctx) {
   const [inst, regl0, google0] = await Promise.all([
@@ -156,7 +159,9 @@ export async function afficher(ctx) {
       modele.disabled = true;
       try {
         await enregistrer('personnalite', { modele: modele.value });
-        racine.replaceWith(sectionAssistant('Modèle changé : nom et texte remis à ceux du modèle.'));
+        const neuve = sectionAssistant('Modèle changé : nom et texte remis à ceux du modèle.');
+        neuve.open = racine.open;
+        racine.replaceWith(neuve);
       } catch (e) {
         modele.disabled = false;
         modele.value = regl.personnalite?.modele || 'aube';
@@ -371,7 +376,7 @@ export async function afficher(ctx) {
         h('input', { type: 'radio', name: 'reglage-bilan-source', checked: (notion ? 'notion' : 'appli') === valeur, onchange: () => changerSource(valeur) }),
         h('span', {}, libelle));
       remplir(racine,
-        h('h3', {}, 'Bilan du matin'),
+        racine.querySelector('summary'),
         choix('appli', 'Rédigé par cette appli'),
         choix('notion', 'Lu dans Notion'),
         msgSource.el,
@@ -785,7 +790,7 @@ export async function afficher(ctx) {
   groupeAppli = h('div', { class: 'ins-groupe' }, sectionAssistant(), sectionAssistantNotes(), sectionAPropos(), sectionMeteo(), sectionTgtg());
   groupeAppli.hidden = regl.bilan?.source === 'notion';
   remplir(ctx.racine, h('div', { class: 'ins-reglages' },
-    sectionNotion(), sectionClaude(), sectionBilan(), sectionMeteoNotion(), sectionVoix(), sectionMusique(), groupeAppli, sectionGoogle(), sectionMaj()));
+    sectionNotion(), sectionClaude(), sectionBilan(), sectionMeteoNotion(), sectionNotifications(section), sectionVoix(), sectionMusique(), groupeAppli, sectionGoogle(), sectionMaj()));
   ctx.titre('Réglages');
 
   return {

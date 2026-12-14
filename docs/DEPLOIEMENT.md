@@ -172,6 +172,18 @@ journalctl -u mon-matin-bilan -f
 
 Sans la voix : `sudo -u monmatin env $(sudo cat /etc/mon-matin/env | xargs) bash /opt/mon-matin/matin/lancer.sh --sans-voix`.
 
+## 10. Notifications
+
+Rien à installer ni à configurer sur le serveur : après la mise à jour, tout se passe dans l'appli. Le conteneur doit seulement pouvoir sortir en HTTPS vers Internet.
+
+1. Sur l'iPhone (iOS 16.4 ou plus), ouvre Mon matin **depuis l'icône de l'écran d'accueil** (section 5), Tailscale actif.
+2. Réglages → Notifications → « Activer sur cet appareil » → autoriser.
+3. « Envoyer un essai ».
+
+Même chose sur le PC (Chrome, Edge ou Firefox ; le navigateur doit tourner pour recevoir). Les choix (lesquelles, combien, à quelles heures) sont communs à tous les appareils. Les notifications arrivent même sans Tailscale : elles passent par les serveurs d'Apple, Google, etc., chiffrées ; leur texte s'affiche sur l'écran verrouillé. Il n'en faut Tailscale que pour ouvrir l'appli.
+
+Essai sans réponse : Réglages → Notifications affiche l'erreur à côté de l'appareil ; `journalctl -u mon-matin | grep notifications`. Sur l'iPhone, vérifie aussi Réglages → Notifications → Mon matin, et les modes Concentration.
+
 ## Réglages (`/etc/mon-matin/env`)
 
 Toutes les variables sont décrites dans `deploy/env.example`. Les principales :
