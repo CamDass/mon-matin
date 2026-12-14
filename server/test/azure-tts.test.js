@@ -43,7 +43,7 @@ test('requête : URL, en-têtes, SSML sans autre balise, texte échappé', async
   assert.equal(init.method, 'POST');
   assert.equal(init.headers['Ocp-Apim-Subscription-Key'], CLE);
   assert.equal(init.headers['Content-Type'], 'application/ssml+xml');
-  assert.equal(init.headers['X-Microsoft-OutputFormat'], 'audio-16khz-128kbitrate-mono-mp3');
+  assert.equal(init.headers['X-Microsoft-OutputFormat'], 'audio-24khz-160kbitrate-mono-mp3');
   assert.equal(init.headers['User-Agent'], 'mon-matin');
   assert.equal(init.body,
     `<speak version='1.0' xml:lang='fr-FR'><voice name='${VOIX_DEFAUT}'>Rock &amp; roll &lt;b&gt;&quot;fort&quot;&lt;/b&gt; d&apos;accord &gt; 3</voice></speak>`);

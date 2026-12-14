@@ -145,6 +145,11 @@ Un arbre de petits appels Claude Code (routeur sur Sonnet, niveaux 1 et 2 sur Ha
 - `POST /api/bilan/lancer` : 409 en source « notion » (l'appli n'écrit pas de bilan) ; 409 aussi si un bilan tourne déjà. `GET /api/bilan/execution` : `prochain` vaut `null` en source « notion ».
 - Modèles : « Aube » (`agents/personnalite.md`, dans le dépôt) et ceux de `agents/personnalites/<id>.local.md` (ignorés par git, propres à la machine ; voir `agents/personnalites/LISEZMOI.md`). Fichiers relus à chaque appel ; modèle introuvable : retour à Aube.
 
+### Météo du jour écrite dans Notion
+- `GET /api/reglages/meteo-notion` (aussi dans `GET /api/reglages`, clé `meteo_notion`) → `{ "actif": bool, "ville", "pays": "FR"|null, "pays_nom", "heure": "06:00", "page": id|null, "cle_presente": bool, "en_cours": bool, "dernier_succes": ISO|null, "derniere_erreur": { "le", "message" }|null, "page_url": string|null }`. Jamais la clé. (Distinct de `meteo`, la ville du bilan rédigé par l'appli.)
+- `PUT /api/reglages/meteo-notion` `{ "actif"?, "ville"?, "pays"?: nom français ou code ISO à 2 lettres, "heure"?: "HH:MM" (Paris), "page"?: adresse ou id de page Notion | null }` → `GET /api/reglages`. 400 : pays inconnu, virgule dans la ville, page ou heure illisible, activation sans ville ni pays. La ville est vérifiée au relevé.
+- `POST /api/reglages/meteo-notion/actualiser` → relève et écrit maintenant (même inactif) → objet du GET. 503 sans `OPENWEATHER_API_KEY`, 400 sans ville ou pays. Un échec du relevé n'est pas une erreur HTTP : voir `derniere_erreur`.
+
 ### Voix du podcast (Azure AI Speech)
 - `GET /api/reglages/voix` (aussi dans `GET /api/reglages`, clé `voix`) → `{ "configuree": bool, "region", "voix_configuree", "voix_repli", "plafond_caracteres", "en_cours": bool, "derniere": { "date", "voix", "caracteres", "genere_le" }|null, "mois": { "mois": "AAAA-MM", "caracteres", "gratuits": 500000 }, "derniere_erreur": { "le", "date", "message" }|null }`. Jamais la clé, pas même sa fin.
 - `POST /api/reglages/voix/regenerer` → même objet ; repart de zéro pour l'audio du jour (efface mp3, marqueur et compteur d'échecs, attend la fin de la génération). 503 sans `SPEECH_KEY`, 409 sans texte de podcast aujourd'hui. Un échec de génération n'est pas une erreur HTTP : voir `derniere_erreur`.

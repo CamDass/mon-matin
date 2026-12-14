@@ -29,6 +29,7 @@ import { creerSynchroBilans } from './bilans-notion.js';
 import { creerAssistantNote } from './assistant/index.js';
 import { creerAudioPodcast } from './podcast-audio.js';
 import { creerMusique } from './musique.js';
+import { creerMeteo } from './meteo.js';
 
 export const EN_TETES_SECURITE = {
   'X-Content-Type-Options': 'nosniff',
@@ -293,6 +294,8 @@ export function creerApp(config) {
   app.audio = creerAudioPodcast({ db, config, apresGeneration: (date) => app.musique.preparer(date) });
   /** Musique de fond : version « voix + musique » de chaque podcast (ffmpeg). */
   app.musique = creerMusique({ db, config });
+  /** Météo du jour écrite dans Notion (inactif sans OPENWEATHER_API_KEY). */
+  app.meteoNotion = creerMeteo({ db, config, reglages, app });
   app.assistantNote = creerAssistantNote({ db, config, reglages, claude: app.claude, app });
 
   /** Démarre l'écoute (port 0 = port libre, utile aux tests). */
@@ -309,6 +312,7 @@ export function creerApp(config) {
       app.relancerGoogle();
       app.bilanNotion.demarrer(); // d'abord : lance la détection de la source, que le planificateur attend
       app.bilan.demarrer();
+      app.meteoNotion.demarrer();
       app.audio.demander().catch(() => {}); // rattrape un audio manquant (redémarrage en cours de journée)
       resolve(serveur.address());
     });
@@ -321,6 +325,7 @@ export function creerApp(config) {
     if (etat.minuterieGoogle) clearInterval(etat.minuterieGoogle);
     app.bilan.arreter();
     app.bilanNotion.arreter();
+    app.meteoNotion.arreter();
     app.audio.arreter();
     app.musique.arreter();
     const fermerBase = () => {

@@ -10,6 +10,7 @@ import { idPage } from './notion.js';
 
 export const BILAN_DEFAUT = { actif: true, heure: '05:00', modele: 'sonnet' };
 export const NOM_DEFAUT = 'Assistant';
+export const HEURE_METEO_DEFAUT = '06:00';
 
 /** Prompt de personnalité fourni avec l'appli (agents/personnalite.md), vide s'il manque. */
 export function promptParDefaut(dossierAgents = path.join(RACINE, 'agents')) {
@@ -232,6 +233,21 @@ export function creerReglages(db, config) {
       ecrireParametre(db, 'meteo', valeur);
     },
 
+    /** Météo du jour écrite dans Notion : { actif, ville, pays (code ISO), heure (Paris), page (id ou null) }. */
+    meteoNotion() {
+      const b = lire('meteo_notion');
+      return {
+        actif: b.actif === true,
+        ville: typeof b.ville === 'string' && b.ville ? b.ville : null,
+        pays: typeof b.pays === 'string' && /^[A-Z]{2}$/.test(b.pays) ? b.pays : null,
+        heure: typeof b.heure === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(b.heure) ? b.heure : HEURE_METEO_DEFAUT,
+        page: idPage(b.page) || null,
+      };
+    },
+    ecrireMeteoNotion(partiel) {
+      ecrireParametre(db, 'meteo_notion', { ...api.meteoNotion(), ...partiel });
+    },
+
     /** { lien, libelle } ou null ; MONMATIN_TGTG_LIEN / MONMATIN_TGTG_LIBELLE priment. */
     tooGoodToGo() {
       if ((env.MONMATIN_TGTG_LIEN ?? '').trim()) return { lien: env.MONMATIN_TGTG_LIEN.trim(), libelle: (env.MONMATIN_TGTG_LIBELLE ?? '').trim() || null };
@@ -263,7 +279,7 @@ export function creerReglages(db, config) {
     secrets() {
       const n = api.notion();
       const c = api.claude();
-      return [api.jetonAgents(), n.jeton, c.jeton, c.cle, api.google()?.private_key, config.azure?.cle].filter((s) => s && s.length >= 8);
+      return [api.jetonAgents(), n.jeton, c.jeton, c.cle, api.google()?.private_key, config.azure?.cle, config.openWeather?.cle].filter((s) => s && s.length >= 8);
     },
   };
   api.jetonAgents(); // génère le jeton dès l'ouverture si besoin

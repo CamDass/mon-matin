@@ -24,6 +24,8 @@ const MAX_ERREURS = 20;
 const MOIS_N = new Map(MOIS.map((m, i) => [normaliser(m), i + 1]));
 const RE_TITRE = new RegExp(`^bilans? (?:du |de |d )?(?:(${JOURS.join('|')}) )?(\\d{1,2})(?:er|e)? (${[...MOIS_N.keys()].join('|')})(?: (\\d{4}))?(?: |$)`);
 const RE_PAGE_BILANS = /^(memoire des \d+ derniers bilans|bilans du matin)$/;
+/** Vrai pour le titre d'une page de bilans (« Mémoire des N derniers bilans », « Bilans du matin »). */
+export const estTitrePageBilans = (titre) => RE_PAGE_BILANS.test(normaliser(titre));
 const RE_TITRE_SECTION = /^(bilan du |sujets? traites?|annonc|texte du podcast)/;
 const RE_VIDE = /^\(?\s*(supprim|retir|aucun|vide|n\/a|neant|rien)/i;
 const TYPES_IGNORES = new Set(['child_page', 'child_database', 'divider', 'table_of_contents', 'breadcrumb', 'unsupported']);

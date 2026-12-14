@@ -40,7 +40,7 @@ function liste(valeur, separateur) {
  * Lit la configuration. `surcharges` permet aux tests d'imposer des valeurs.
  * @returns {{port:number, hote:string, dossierDonnees:string, dossierWeb:string, logins:string[],
  *   jetonAgents:string, icsUrls:string[], notion:{jeton:string, objectifs:string|null, emploiDuTemps:string|null, memoire:string|null},
- *   journal:boolean, rafraichissementIcs:boolean, rafraichissementGoogle:boolean, rafraichissementGoogle:boolean, synchroNotion:boolean, planificateurBilan:boolean,
+ *   journal:boolean, rafraichissementIcs:boolean, rafraichissementGoogle:boolean, rafraichissementGoogle:boolean, synchroNotion:boolean, planificateurBilan:boolean, planificateurMeteo:boolean,
  *   uniteMaj:string, dossierApp:string, binGit:string|string[],
  *   claudeBin:string[], lanceurBilan:string[]|null, fetch:Function|undefined, env:object}}
  */
@@ -73,6 +73,8 @@ export function lireConfig(env = process.env, surcharges = {}) {
       maxCaracteres: Number.parseInt(env.MONMATIN_AZURE_MAX_CARACTERES ?? '', 10) > 0
         ? Number.parseInt(env.MONMATIN_AZURE_MAX_CARACTERES, 10) : MAX_CARACTERES_DEFAUT,
     },
+    // Météo du jour écrite dans Notion (OpenWeather) : clé dans l'environnement seulement.
+    openWeather: { cle: (env.OPENWEATHER_API_KEY ?? '').trim() },
     // ffmpeg : mixage de la musique de fond et mise en forme de la voix.
     ffmpeg: env.MONMATIN_FFMPEG?.trim() || 'ffmpeg',
     // Claude Code : MONMATIN_CLAUDE_BIN (chemin ou liste JSON), voir claude.js.
@@ -90,6 +92,7 @@ export function lireConfig(env = process.env, surcharges = {}) {
     rafraichissementGoogle: true,
     synchroNotion: true,
     planificateurBilan: true,
+    planificateurMeteo: true,
     ...surcharges,
   };
 }

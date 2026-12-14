@@ -497,7 +497,61 @@ export async function afficher(ctx) {
       }
       ville.input.value = regl.meteo?.ville || v;
     });
-    return section('Météo', h('p', { class: 'meta' }, 'La météo du bilan est celle de cette ville.'), ville.racine, msg.el, h('div', { class: 'ins-actions' }, sauver));
+    return section('Ville du bilan', h('p', { class: 'meta' }, 'La météo du bilan rédigé par l’appli est celle de cette ville.'), ville.racine, msg.el, h('div', { class: 'ins-actions' }, sauver));
+  }
+
+  // ------------------------------------------------ Météo du jour écrite dans Notion
+  function sectionMeteoNotion() {
+    const m = regl.meteo_notion || {};
+    const msg = messages();
+    const zone = h('div');
+    const dateHeure = (iso) => `${quand(isoDate(new Date(iso)))} à ${heureDe(iso)}`;
+    const actif = h('input', { type: 'checkbox', checked: !!m.actif });
+    const ville = champTexte({ libelle: 'Ville', valeur: m.ville || '', placeholder: 'Par exemple : Paris', maxlength: 100 });
+    const pays = champTexte({ libelle: 'Pays', valeur: m.pays_nom || '', placeholder: 'Par exemple : France ou FR', maxlength: 100 });
+    const heure = champTexte({ libelle: 'Heure du relevé (Paris)', type: 'time', valeur: m.heure || '06:00' });
+    const page = champTexte({
+      libelle: 'Adresse de la page Notion', facultatif: true, maxlength: 500, inputmode: 'url', valeur: m.page || '',
+      placeholder: 'Laisse vide pour la chercher ou la créer',
+      aide: h('p', {}, 'La page doit s’appeler « Météo du jour » et être partagée avec l’intégration Notion. Son contenu est remplacé chaque matin.'),
+    });
+    function rendre(etat) {
+      remplir(zone,
+        etat.cle_presente
+          ? h('p', { class: 'meta' }, 'Clé OpenWeather : présente.')
+          : h('p', { class: 'meta' }, 'Clé OpenWeather : absente. Ajoute OPENWEATHER_API_KEY dans l’environnement du serveur (/etc/mon-matin/env), jamais ici.'),
+        h('p', { class: 'meta' }, etat.dernier_succes ? `Dernier succès : ${dateHeure(etat.dernier_succes)}.` : 'Pas encore de relevé réussi.'),
+        etat.derniere_erreur ? h('p', { class: 'meta erreur' }, `Dernière erreur (${dateHeure(etat.derniere_erreur.le)}) : ${etat.derniere_erreur.message}`) : null,
+        etat.page_url ? h('p', {}, lienExterne(etat.page_url, 'Ouvrir la page Notion')) : null);
+    }
+    rendre(m);
+    const sauver = boutonEnregistrer(msg, async () => {
+      await enregistrer('meteo-notion', {
+        actif: actif.checked, ville: ville.input.value.trim() || null, pays: pays.input.value.trim() || null,
+        heure: heure.input.value || undefined, page: page.input.value.trim() || null,
+      });
+      pays.input.value = regl.meteo_notion.pays_nom || '';
+      rendre(regl.meteo_notion);
+    });
+    const actualiser = h('button', {
+      type: 'button', class: 'secondaire',
+      onclick: () => occupe(actualiser, async () => {
+        msg.vider();
+        try {
+          regl.meteo_notion = await api.post('/reglages/meteo-notion/actualiser');
+          rendre(regl.meteo_notion);
+          if (!regl.meteo_notion.derniere_erreur) msg.ok('Page « Météo du jour » mise à jour.');
+        } catch (e) {
+          msg.erreur(e.message);
+        }
+      }),
+    }, 'Actualiser maintenant');
+    return section('Météo',
+      h('p', { class: 'meta' }, 'Chaque matin, le serveur écrit la météo dans la page Notion « Météo du jour ».'),
+      zone,
+      h('label', { class: 'case' }, actif, h('span', {}, 'Relever la météo chaque matin')),
+      ville.racine, pays.racine, heure.racine, page.racine, msg.el,
+      h('div', { class: 'ins-actions' }, sauver, actualiser));
   }
 
   // ------------------------------------------------ Too Good To Go
@@ -731,7 +785,7 @@ export async function afficher(ctx) {
   groupeAppli = h('div', { class: 'ins-groupe' }, sectionAssistant(), sectionAssistantNotes(), sectionAPropos(), sectionMeteo(), sectionTgtg());
   groupeAppli.hidden = regl.bilan?.source === 'notion';
   remplir(ctx.racine, h('div', { class: 'ins-reglages' },
-    sectionNotion(), sectionClaude(), sectionBilan(), sectionVoix(), sectionMusique(), groupeAppli, sectionGoogle(), sectionMaj()));
+    sectionNotion(), sectionClaude(), sectionBilan(), sectionMeteoNotion(), sectionVoix(), sectionMusique(), groupeAppli, sectionGoogle(), sectionMaj()));
   ctx.titre('Réglages');
 
   return {

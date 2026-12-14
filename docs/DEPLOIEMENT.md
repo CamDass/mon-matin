@@ -146,6 +146,16 @@ Pour chaque page :
 
 Les adresses sont écrites dans `/etc/mon-matin/env`, puis `systemctl restart mon-matin`. Le script ne modifie ni ne supprime jamais une page existante ; on peut le relancer sans risque. `install.sh` le lance tout seul si le jeton est déjà dans la config (option `--notion-parent <adresse>`). Avec Notion, n'utilise pas `--demo` : les tâches fictives se mêleraient aux tiennes.
 
+### Météo du jour (OpenWeather)
+
+Utile quand le bilan est écrit par une tâche planifiée qui lit Notion : le serveur remplit chaque matin la page « Météo du jour ».
+
+1. Crée un compte gratuit sur openweathermap.org et copie la clé (« API keys » ; une clé neuve peut mettre quelques heures à marcher). L'offre gratuite suffit, sans « One Call ».
+2. Ajoute `OPENWEATHER_API_KEY=<clé>` dans `/etc/mon-matin/env`, puis `systemctl restart mon-matin`. La clé ne se saisit jamais dans l'appli.
+3. Réglages → « Météo » : ville, pays, heure (06:00, Paris), case « Relever la météo chaque matin », Enregistrer puis « Actualiser maintenant ».
+4. La page « Météo du jour » est reprise si elle existe (titre exact), sinon créée à côté de la page des bilans. Si la création est impossible, crée-la toi-même et connecte l'intégration (••• → Connexions). Ne la range pas sous la page des bilans.
+5. Dans la consigne de la tâche planifiée, demande de lire « Météo du jour » et de ne l'utiliser que si la date de sa 1re ligne est celle du jour.
+
 ## 9. Le bilan du matin
 
 Chaque jour à 4 h 30 (`mon-matin-bilan.timer`) : `matin/lancer.sh` prépare les entrées (appli, Notion, météo, notes), lance les agents Claude Code (l'assistant) dans `/var/lib/mon-matin/matin/<date>/`, dépose le bilan dans l'appli, puis fabrique l'audio. Journal : `/var/lib/mon-matin/matin/<date>/journal.txt`.
@@ -174,6 +184,7 @@ Toutes les variables sont décrites dans `deploy/env.example`. Les principales :
 | `MONMATIN_NOTION_*` | jeton d'intégration et pages Objectifs, Emploi du temps, Mémoire |
 | `CLAUDE_CODE_OAUTH_TOKEN` | jeton de ton abonnement Claude (`claude setup-token` sur ton PC) |
 | `MONMATIN_VILLE`, `MONMATIN_METEO_LAT/LON` | météo du bilan |
+| `OPENWEATHER_API_KEY` | météo du jour écrite dans Notion |
 | `MONMATIN_VOIX_URL`, `MONMATIN_VOIX_CLE` | Voice Studio (ancienne voix) |
 | `SPEECH_KEY`, `SPEECH_REGION` | voix Azure AI Speech du podcast (région par défaut `westeurope`) |
 

@@ -7,6 +7,7 @@ import { ecrireParametre, transaction } from '../db.js';
 import { lireModeles, MODELES_CHOIX } from '../assistant/appel.js';
 import { ecrireReglesPerso, lireReglesPerso, REGLES_PERSO_MAX } from '../assistant/regles.js';
 import { idPage } from '../notion.js';
+import { codePays } from '../meteo.js';
 import { TAILLE_MAX_MORCEAU } from '../musique.js';
 
 const URL_GEOCODAGE = 'https://geocoding-api.open-meteo.com/v1/search';
@@ -27,6 +28,7 @@ export function lireReglages(app) {
     assistant: { ...lireModeles(app.db), modeles: MODELES_CHOIX, regles: lireReglesPerso(app.config), regles_max: REGLES_PERSO_MAX },
     bilan: { ...r.bilan(), notion: app.bilanNotion.etat() },
     meteo: r.meteo(),
+    meteo_notion: app.meteoNotion.etatPublic(),
     too_good_to_go: r.tooGoodToGo(),
     voix: app.audio.etatPublic(),
     musique: app.musique.etatPublic(),
@@ -239,6 +241,43 @@ export function enregistrer(r) {
     }
     return lireReglages(app);
   });
+
+  // ------------------------------------------------------------------ Météo du jour écrite dans Notion
+  r.get('/api/reglages/meteo-notion', ({ app }) => app.meteoNotion.etatPublic());
+
+  r.put('/api/reglages/meteo-notion', ({ app, corps }) => {
+    v.objet(corps);
+    const partiel = {};
+    const actif = v.booleen(corps.actif, 'actif');
+    const ville = v.texte(corps.ville, 'ville', { max: 100 });
+    const pays = v.texte(corps.pays, 'pays', { max: 100 });
+    const heure = v.heure(corps.heure, 'heure');
+    const page = v.texte(corps.page, 'page', { max: 500 });
+    if (actif !== undefined) partiel.actif = actif;
+    if (ville !== undefined) {
+      if (ville?.includes(',')) throw new ErreurHttp(400, '« ville » ne doit pas contenir de virgule : le pays a son propre champ.');
+      partiel.ville = ville || null;
+    }
+    if (pays !== undefined) {
+      const code = pays ? codePays(pays) : null;
+      if (pays && !code) throw new ErreurHttp(400, `Pays inconnu : « ${pays} ». Écris son nom en français ou son code à 2 lettres (par exemple France ou FR).`);
+      partiel.pays = code;
+    }
+    if (heure === null) throw new ErreurHttp(400, '« heure » ne peut pas être vide');
+    if (heure !== undefined) partiel.heure = heure;
+    if (page !== undefined) {
+      if (page && !idPage(page)) throw new ErreurHttp(400, "« page » doit être l'adresse d'une page Notion (ou son identifiant)");
+      partiel.page = page ? idPage(page) : null;
+    }
+    const avant = app.reglages.meteoNotion();
+    const apres = { ...avant, ...partiel };
+    if (apres.actif && (!apres.ville || !apres.pays)) throw new ErreurHttp(400, 'Indique la ville et le pays avant d’activer la météo.');
+    app.reglages.ecrireMeteoNotion(partiel);
+    app.meteoNotion.reglagesModifies({ pageChangee: apres.page !== avant.page });
+    return lireReglages(app);
+  });
+
+  r.post('/api/reglages/meteo-notion/actualiser', ({ app, maintenant }) => app.meteoNotion.actualiserMaintenant(maintenant()));
 
   r.put('/api/reglages/too-good-to-go', ({ app, corps }) => {
     if (corps === null || (corps && typeof corps === 'object' && !Array.isArray(corps) && (corps.lien === null || corps.lien === ''))) {

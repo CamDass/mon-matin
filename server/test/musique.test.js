@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { demarrerApp } from './aide.js';
 import { decouperSujets, genererAudio, PAUSE_SUJETS_MS, silenceMp3 } from '../src/azure-tts.js';
-import { assemblerVoix, mesurer } from '../src/musique-ffmpeg.js';
+import { assemblerVoix, mesurer, NIVEAU_VOIX } from '../src/musique-ffmpeg.js';
 import { partiesParis } from '../src/bilan-quotidien.js';
 
 const SANS_FFMPEG = spawnSync('ffmpeg', ['-version']).status !== 0 && 'ffmpeg absent';
@@ -30,18 +30,52 @@ test('voix Azure : un mp3 par sujet, et une pause de silence entre deux', async 
 });
 
 const son = (fichier, filtre, duree) => execFileSync('ffmpeg',
-  ['-v', 'error', '-y', '-f', 'lavfi', '-i', `${filtre}:d=${duree}`, '-ar', '16000', '-ac', '1', '-b:a', '128k', fichier]);
+  ['-v', 'error', '-y', '-f', 'lavfi', '-i', `${filtre}:d=${duree}`, '-ar', '24000', '-ac', '1', '-b:a', '160k', fichier]);
+
+test('silence MP3 : trames de 480 octets (24 kHz, 160 kbit/s) de 24 ms', () => {
+  const s = silenceMp3(PAUSE_SUJETS_MS);
+  assert.equal(s.length, Math.ceil(PAUSE_SUJETS_MS / 24) * 480);
+  for (const debut of [0, 480, s.length - 480]) assert.deepEqual([...s.subarray(debut, debut + 4)], [0xff, 0xf3, 0xe4, 0xc4]);
+});
+
+test('silence MP3 : ffmpeg le lit avec la durée attendue', { skip: SANS_FFMPEG }, async () => {
+  const t = await demarrerApp();
+  try {
+    const f = path.join(t.dossier, 'silence.mp3');
+    fs.writeFileSync(f, silenceMp3(PAUSE_SUJETS_MS));
+    const { duree } = await mesurer('ffmpeg', f);
+    assert.ok(Math.abs(duree - 2.016) < 0.03, `durée ${duree}`);
+  } finally {
+    await t.fermer();
+  }
+});
 
 test('voix : silences de bord retirés, 2 s pleines entre les sujets', { skip: SANS_FFMPEG }, async () => {
   const t = await demarrerApp();
   try {
     const sujets = [1, 2].map((i) => path.join(t.dossier, `s${i}.mp3`));
     for (const f of sujets) execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=300:d=3', '-af', 'adelay=800,apad=pad_dur=1',
-      '-ar', '16000', '-ac', '1', f]);
+      '-ar', '24000', '-ac', '1', f]);
     const sortie = path.join(t.dossier, 'voix.mp3');
     await assemblerVoix('ffmpeg', { sujets, brut: sujets[0], sortie, pause: 2 });
     const { duree } = await mesurer('ffmpeg', sortie);
     assert.ok(Math.abs(duree - 8) < 0.2, `durée ${duree} (3 + 2 + 3 attendus)`);
+  } finally {
+    await t.fermer();
+  }
+});
+
+test('voix : le niveau est visé après le compresseur, même sur une voix forte', { skip: SANS_FFMPEG }, async () => {
+  const t = await demarrerApp();
+  try {
+    // Sinus proche de 0 dBFS : le compresseur retire une dizaine de dB, que le gain doit rendre.
+    const forte = path.join(t.dossier, 'forte.mp3');
+    son(forte, 'aevalsrc=0.9*sin(2*PI*300*t)', 4);
+    const sortie = path.join(t.dossier, 'voix.mp3');
+    await assemblerVoix('ffmpeg', { sujets: [forte], brut: forte, sortie, pause: 2 });
+    const { lufs } = await mesurer('ffmpeg', sortie);
+    // Marge de 1 LU : l'encodeur MP3 retire à lui seul environ 0,5 dB.
+    assert.ok(Math.abs(lufs - NIVEAU_VOIX) < 1, `${lufs} LUFS`);
   } finally {
     await t.fermer();
   }

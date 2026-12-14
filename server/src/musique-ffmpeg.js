@@ -7,6 +7,9 @@ export const FONDU_DEBUT = 0.5; // secondes
 export const FONDU_FIN = 3;
 const DUREE_MAX_MORCEAU = 900; // secondes gardées d'un morceau (mémoire : la coupe du silence final le charge en entier)
 const DELAI_MS = 180_000;
+// Voix : le compresseur retient les pointes avant le gain, pour que le limiteur n'ait presque rien à raboter (grésillement).
+const COMPRESSEUR_VOIX = 'acompressor=threshold=-16dB:ratio=4:attack=3:release=120:knee=6:detection=peak';
+const LIMITEUR_VOIX = 'alimiter=limit=0.84:level=false:attack=5:release=100:latency=true';
 
 /** Lance ffmpeg et rend sa sortie d'erreur (où il écrit mesures et messages). */
 export function lancer(bin, args) {
@@ -28,9 +31,10 @@ export function lancer(bin, args) {
   });
 }
 
-/** { lufs (volume perçu moyen), duree (secondes) } d'un fichier audio. */
-export async function mesurer(bin, fichier) {
-  const sortie = await lancer(bin, ['-stats', '-i', fichier, '-vn', '-af', 'ebur128=framelog=verbose', '-f', 'null', '-']);
+/** { lufs (volume perçu moyen), duree (secondes) } d'un fichier audio, mesuré après `preFiltre` s'il y en a un. */
+export async function mesurer(bin, fichier, preFiltre = '') {
+  const filtre = [preFiltre, 'ebur128=framelog=verbose'].filter(Boolean).join(',');
+  const sortie = await lancer(bin, ['-stats', '-i', fichier, '-vn', '-af', filtre, '-f', 'null', '-']);
   const lufs = Number(/Integrated loudness:\s+I:\s+(-?[\d.]+) LUFS/.exec(sortie)?.[1]);
   const t = [...sortie.matchAll(/time=(\d+):(\d+):([\d.]+)/g)].at(-1);
   const duree = t ? Number(t[1]) * 3600 + Number(t[2]) * 60 + Number(t[3]) : 0;
@@ -43,13 +47,14 @@ const SANS_SILENCE_AUX_BOUTS = `${COUPE_SILENCE},areverse,${COUPE_SILENCE},areve
 
 /**
  * Voix finale : les sujets (un fichier chacun) sans leurs silences de bord, séparés par `pause` secondes pleines,
- * au niveau NIVEAU_VOIX (limiteur contre la saturation). `brut` : la voix entière, pour la mesure.
+ * compressés puis amenés au niveau NIVEAU_VOIX (limiteur contre la saturation). `brut` : la voix entière, pour la mesure
+ * (faite après le compresseur, sinon le niveau final dérive).
  */
 export async function assemblerVoix(bin, { sujets, brut, sortie, pause }) {
-  const { lufs } = await mesurer(bin, brut);
+  const { lufs } = await mesurer(bin, brut, COMPRESSEUR_VOIX);
   const filtre = sujets.map((_, i) => `[${i}:a]${SANS_SILENCE_AUX_BOUTS}${i < sujets.length - 1 ? `,apad=pad_dur=${pause}` : ''}[s${i}]`);
   filtre.push(`${sujets.map((_, i) => `[s${i}]`).join('')}concat=n=${sujets.length}:v=0:a=1,`
-    + `volume=${(NIVEAU_VOIX - lufs).toFixed(2)}dB,alimiter=limit=0.89:level=false[v]`);
+    + `${COMPRESSEUR_VOIX},volume=${(NIVEAU_VOIX - lufs).toFixed(2)}dB,${LIMITEUR_VOIX}[v]`);
   await lancer(bin, [...sujets.flatMap((f) => ['-i', f]), '-filter_complex', filtre.join(';'), '-map', '[v]',
     '-c:a', 'libmp3lame', '-b:a', '128k', '-f', 'mp3', sortie]);
 }

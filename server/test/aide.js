@@ -12,7 +12,7 @@ export const FAUX_LANCEUR = fileURLToPath(new URL('./faux-lanceur.mjs', import.m
 
 /**
  * Démarre une application sur un port libre, base dans un dossier temporaire.
- * Par défaut : faux Claude Code, faux lanceur de bilan, ni synchro Notion ni planificateur
+ * Par défaut : faux Claude Code, faux lanceur de bilan, ni synchro Notion ni planificateurs
  * (les tests qui les veulent les activent). `env` simule les variables d'environnement du serveur.
  */
 export async function demarrerApp(surcharges = {}, env = {}) {
@@ -25,6 +25,7 @@ export async function demarrerApp(surcharges = {}, env = {}) {
     rafraichissementGoogle: false,
     synchroNotion: false,
     planificateurBilan: false,
+    planificateurMeteo: false,
     claudeBin: [process.execPath, FAUX_CLAUDE],
     lanceurBilan: [process.execPath, FAUX_LANCEUR],
     jetonAgents: JETON,

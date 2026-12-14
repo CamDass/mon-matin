@@ -11,7 +11,7 @@ export const MORCEAU_MAX = 1500;
 export const DELAI_REQUETE_MS = 30_000;
 export const ATTENTE_REPRISE_MS = 1000;
 export const ATTENTE_REPRISE_MAX_MS = 10_000;
-export const FORMAT_SORTIE = 'audio-16khz-128kbitrate-mono-mp3';
+export const FORMAT_SORTIE = 'audio-24khz-160kbitrate-mono-mp3'; // 16 kHz coupe tout au-dessus de 8 kHz (voix étouffée)
 export const PAUSE_SUJETS_MS = 2000;
 // Quota gratuit Azure : 20 requêtes par minute. Au-delà de 18 requêtes, on les espace.
 export const REQUETES_SANS_ATTENTE = 18;
@@ -118,11 +118,11 @@ export function decouperSujets(texte) {
   return blocs.map(nettoyerPourVoix).filter(Boolean);
 }
 
-/** Silence au format FORMAT_SORTIE : trames MP3 muettes (MPEG-2 couche III, 16 kHz, mono) de 576 octets = 36 ms. */
+/** Silence au format FORMAT_SORTIE : trames MP3 muettes (MPEG-2 couche III, 24 kHz, mono) de 480 octets = 24 ms. */
 export function silenceMp3(ms) {
-  const trame = Buffer.alloc(576);
-  trame.set([0xff, 0xf3, 0xc8, 0xc4]);
-  return Buffer.concat(Array(Math.ceil(ms / 36)).fill(trame));
+  const trame = Buffer.alloc(480);
+  trame.set([0xff, 0xf3, 0xe4, 0xc4]);
+  return Buffer.concat(Array(Math.ceil(ms / 24)).fill(trame));
 }
 
 /** Les sujets réduits au texte réellement lu (`lu` : début de `sujets.join`, après plafond). */

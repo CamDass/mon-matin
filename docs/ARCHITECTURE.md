@@ -44,9 +44,18 @@ Le téléphone lisait le podcast avec sa voix de synthèse (conflits avec Siri).
 
 Une tâche planifiée Claude dans le cloud peut écrire le bilan chaque matin dans une page Notion (« Mémoire des 7 derniers bilans »). Le réglage `bilan.source = 'notion'` fait de l'appli un lecteur : `server/src/bilans-notion.js` lit la page (recherche automatique ou adresse enregistrée), analyse les blocs (fonction pure `analyserBlocs`), convertit chaque entrée au format bilan de l'appli (`versBilan`, `source: 'notion'`, rien d'inventé) et l'écrit selon des règles qui ne perdent jamais un texte ni `lu_le` (`decider`, `importerBilansNotion`). Le planificateur de `bilan-quotidien.js` ne lance alors plus rien (pas de doublon ni de consommation Claude). Synchro : démarrage, 10 min, 2 min de 6 h à 10 h tant que le texte du jour manque. Détail des règles : `docs/API.md`, « Bilans lus dans Notion ». En source « appli » (défaut), rien ne change : les agents rédigent le bilan.
 
-Si aucune source n'a jamais été choisie et que Notion est connecté, `detecterSource()` (`bilans-notion.js`) passe seule en source `notion` quand la page contient un bilan lisible, et le rattrapage du planificateur l'attend (60 s au plus) ; en source `notion`, les Réglages masquent Assistant, À propos de toi, Météo et Too Good To Go, qui ne servent qu'à la rédaction par l'appli (`/api/agents/contexte` → `matin/preparer.mjs`).
+Si aucune source n'a jamais été choisie et que Notion est connecté, `detecterSource()` (`bilans-notion.js`) passe seule en source `notion` quand la page contient un bilan lisible, et le rattrapage du planificateur l'attend (60 s au plus) ; en source `notion`, les Réglages masquent Assistant, À propos de toi, Ville du bilan et Too Good To Go, qui ne servent qu'à la rédaction par l'appli (`/api/agents/contexte` → `matin/preparer.mjs`).
 
 `bilan-quotidien.js` transmet à `matin/lancer.mjs` la configuration Notion enregistrée dans l'appli par variables d'environnement `MONMATIN_NOTION_*` (jeton masqué dans le journal) ; `lancer.mjs` les retire de l'environnement de `claude` (`envSansNotion`) : seul `preparer.mjs` les lit.
+
+### Météo du jour écrite dans Notion
+
+La tâche cloud lit mal la météo sur le web : `server/src/meteo.js` (`app.meteoNotion`) la prépare pour elle. Planificateur intégré (passage toutes les 30 s) : un relevé par jour à partir de l'heure réglée (Paris, 06:00 par défaut), rattrapé au démarrage le jour même ; après un échec, nouvel essai toutes les 10 minutes, 6 par jour au plus (compteur en base, remis à zéro quand on enregistre les réglages). Inactif sans `OPENWEATHER_API_KEY`, ville et pays.
+
+- OpenWeather, offre gratuite : géocodage, prévisions par créneaux de 3 h et instant présent. « Aujourd'hui » et « Demain » sont les jours de la ville ; pour aujourd'hui, seuls les créneaux à venir sont résumés.
+- Page « Météo du jour » : adresse réglée, sinon dernière page utilisée, sinon recherche du titre exact, sinon création sous le parent de la page des bilans (jamais sous les bilans eux-mêmes). Le titre est vérifié avant toute écriture ; le nouveau texte est ajouté avant d'archiver l'ancien ; les sous-pages et bases (et les blocs qui en contiennent) sont gardées.
+- En cas d'échec, la page garde l'ancien texte : la date de la 1re ligne permet de le voir.
+- La clé reste dans l'environnement : jamais en base, dans l'API, les journaux ou les erreurs, et retirée de l'environnement de Claude Code.
 
 ## Filières (onglets de l'appli)
 
