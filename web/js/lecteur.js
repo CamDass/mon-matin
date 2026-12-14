@@ -8,6 +8,8 @@ import {
 const CLE_VITESSE = 'monmatin-podcast-vitesse';
 const CLE_CPS = 'monmatin-podcast-cps';
 const CLE_MUSIQUE = 'monmatin-podcast-musique'; // '0' = coupée ; active par défaut
+const DUREE_FONDU = 300; // ms : pause et reprise du fichier audio
+const PAS_FONDU = 30;
 
 /**
  * deps : synthese() → speechSynthesis | null ; creerEnonce(texte) → utterance ; creerAudio() → <audio> ;
@@ -33,7 +35,7 @@ export function creerLecteur(deps = {}) {
   const ecrire = (cle, v) => { try { stockage.ecrire(cle, v); } catch { /* stockage indisponible */ } };
 
   // { cle, texte, audioUrl, audioMusiqueUrl?, audioEchec?, musiqueEchec?, audioEnAttente? } : audioEnAttente = fichier prêt
-  // pendant une lecture à la voix ; audioMusiqueUrl = le même podcast avec la musique de fond (même durée).
+  // pendant une lecture à la voix ; audioMusiqueUrl = le même podcast avec la musique de fond (un peu plus long).
   let source = null;
   let audio = null;
   let etat = 'arret'; // 'arret' | 'lecture' | 'pause'
@@ -244,6 +246,42 @@ export function creerLecteur(deps = {}) {
   }
 
   // ---------------------------------------------------------------- fichier audio
+  // Fondu par le volume de l'élément. Sur iPhone, le volume n'est pas réglable par une page web : pas de fondu.
+  let volumeReglable = false;
+  let idFondu = null;
+  let enSortie = false; // en pause pour l'utilisateur, mais le son finit de baisser
+
+  function testerVolume(a) {
+    const avant = a.volume;
+    if (typeof avant !== 'number') return false;
+    a.volume = 0.5;
+    const reglable = a.volume === 0.5;
+    a.volume = avant;
+    return reglable;
+  }
+  function arreterFondu() {
+    if (idFondu !== null) arreterRepetition(idFondu);
+    idFondu = null;
+    enSortie = false;
+  }
+  function fondre(but, fin) {
+    arreterFondu();
+    const depart = audio.volume;
+    const t0 = maintenant();
+    idFondu = repeter(() => {
+      const p = Math.min(1, (maintenant() - t0) / DUREE_FONDU);
+      audio.volume = depart + (but - depart) * p;
+      if (p < 1) return;
+      arreterFondu();
+      fin?.();
+    }, PAS_FONDU);
+  }
+  // Volume plein pour la suite : appelé une fois le son coupé.
+  function retablirVolume() {
+    arreterFondu();
+    if (volumeReglable) audio.volume = 1;
+  }
+
   function appliquerEnAttente() {
     if (!source || source.audioEnAttente === undefined) return;
     source.audioUrl = source.audioEnAttente;
@@ -291,6 +329,7 @@ export function creerLecteur(deps = {}) {
     const enLecture = voulue || etat === 'lecture';
     source.audioEchec = true;
     try {
+      retablirVolume();
       audio?.pause();
       audio?.removeAttribute('src');
       audio?.load?.();
@@ -312,6 +351,7 @@ export function creerLecteur(deps = {}) {
   function elementAudio() {
     if (!audio) {
       audio = creerAudio();
+      volumeReglable = testerVolume(audio);
       audio.playbackRate = vitesse;
       audio.defaultPlaybackRate = vitesse;
       try { audio.preservesPitch = true; audio.webkitPreservesPitch = true; } catch { /* propriété absente */ }
@@ -320,7 +360,10 @@ export function creerLecteur(deps = {}) {
         audio.playbackRate = vitesse; // iOS remet parfois la vitesse à 1 au démarrage
         definir('lecture');
       });
-      audio.addEventListener('pause', () => modeAudio() && etat !== 'arret' && !audio.ended && definir('pause'));
+      audio.addEventListener('pause', () => {
+        retablirVolume();
+        if (modeAudio() && etat !== 'arret' && !audio.ended) definir('pause');
+      });
       audio.addEventListener('error', () => surErreurAudio());
       surSession((s) => s.actions({
         play: () => ecouter(),
@@ -364,6 +407,7 @@ export function creerLecteur(deps = {}) {
     cible = { i: 0, offset: 0 };
     replacer = null;
     if (audio) {
+      retablirVolume();
       audio.pause();
       try { audio.currentTime = 0; } catch { /* pas de position */ }
     }
@@ -403,6 +447,13 @@ export function creerLecteur(deps = {}) {
       const a = elementAudio();
       a.playbackRate = vitesse;
       surSession((s) => s.metadonnees(source.cle));
+      if (enSortie) { // reprise avant la fin du fondu : le son n'a pas été coupé
+        definir('lecture');
+        fondre(1);
+        return;
+      }
+      const reprise = volumeReglable && etat === 'pause';
+      if (reprise) a.volume = 0;
       // play() est appelé tout de suite : sur iOS il doit partir du geste de l'utilisateur.
       const url = a.getAttribute('src');
       Promise.resolve(a.play()).catch((e) => {
@@ -411,6 +462,7 @@ export function creerLecteur(deps = {}) {
         if (e?.name === 'NotAllowedError') return avertir('Lecture refusée par le navigateur : touche « Écouter » de nouveau.');
         surErreurAudio(true);
       });
+      if (reprise) fondre(1);
       return;
     }
     if (!synthese()) return avertir("La lecture à voix haute n'est pas disponible sur cet appareil.");
@@ -419,7 +471,14 @@ export function creerLecteur(deps = {}) {
     demarrer(cible.i, cible.offset); // pause comprise : on repart de la position mémorisée, jamais resume()
   }
   function pause() {
-    if (modeAudio()) return audio?.pause();
+    if (modeAudio()) {
+      if (!audio) return;
+      if (etat !== 'lecture' || !volumeReglable) return audio.pause();
+      definir('pause'); // le bouton réagit tout de suite
+      fondre(0, () => audio.pause());
+      enSortie = true;
+      return;
+    }
     if (etat !== 'lecture') return;
     cible = positionCourante() || cible;
     oublierEnCours();

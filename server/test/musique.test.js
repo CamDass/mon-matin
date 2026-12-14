@@ -81,7 +81,7 @@ test('voix : le niveau est visé après le compresseur, même sur une voix forte
   }
 });
 
-test('musique : import, version avec musique de même durée, volume, retrait', { skip: SANS_FFMPEG }, async () => {
+test('musique : import, version avec musique qui remonte à la fin, volume, retrait', { skip: SANS_FFMPEG }, async () => {
   const t = await demarrerApp();
   try {
     const date = partiesParis(new Date()).date;
@@ -106,7 +106,12 @@ test('musique : import, version avec musique de même durée, volume, retrait', 
     assert.equal((await t.get(podcast.audio_musique_url, { brut: true })).statut, 200);
     const voix = await mesurer('ffmpeg', path.join(t.dossier, 'audio', `${date}.mp3`));
     const mix = await mesurer('ffmpeg', path.join(t.dossier, 'audio', `${date}.musique.mp3`));
-    assert.ok(Math.abs(mix.duree - voix.duree) < 0.2, `${mix.duree} contre ${voix.duree}`);
+    assert.ok(Math.abs(mix.duree - voix.duree - 3.5) < 0.2, `${mix.duree} contre ${voix.duree}`);
+    // La voix finie, la musique seule monte.
+    const niveau = async (de, a) => (await mesurer('ffmpeg', path.join(t.dossier, 'audio', `${date}.musique.mp3`),
+      `atrim=start=${voix.duree + de}:end=${voix.duree + a}`)).lufs;
+    const [debut, fin] = [await niveau(0.1, 0.9), await niveau(2.1, 2.9)];
+    assert.ok(fin > debut + 2 && fin > -28, `montée : ${debut} puis ${fin} LUFS`);
 
     assert.equal((await t.put('/api/reglages/musique', { volume: 50 })).statut, 400);
     assert.equal((await t.put('/api/reglages/musique', { volume: 3 })).corps.volume, 3);

@@ -9,7 +9,7 @@ import { ajouterJours } from './dates.js';
 import { fichierAudio } from './bilans.js';
 import { partiesParis } from './bilan-quotidien.js';
 import { ErreurHttp } from './router.js';
-import { melanger, preparerMorceau } from './musique-ffmpeg.js';
+import { melanger, preparerMorceau, VERSION_MELANGE } from './musique-ffmpeg.js';
 
 export const VOLUME_DEFAUT = 2; // % (1 à 3 conseillé sous la voix)
 export const VOLUME_MIN = 0.5;
@@ -45,11 +45,11 @@ export function creerMusique({ db, config }) {
     return p;
   }
 
-  /** Change dès que la voix, le morceau ou le volume changent. */
+  /** Change dès que la voix, le morceau, le volume ou la façon de mélanger changent. */
   function signature(voix) {
     const st = fs.statSync(path.join(dossierAudio, voix));
     const m = lire();
-    return `${voix}:${st.size}:${Math.round(st.mtimeMs)}:${m.version}:${m.volume}`;
+    return `${voix}:${st.size}:${Math.round(st.mtimeMs)}:${m.version}:${m.volume}:${VERSION_MELANGE}`;
   }
   function aJour(date, sig) {
     try {

@@ -100,9 +100,10 @@ export async function afficher(ctx) {
     const legende = h('div', { class: 'acc-tl-leg', 'aria-hidden': 'true' },
       graduations,
       f.minuits.map((m) => {
-        const date = m / 1440 === 1 ? null : d.apres_demain?.date;
-        const nom = m / 1440 === 1 ? 'demain' : date ? dateLocale(date, { weekday: 'short' }) : 'après-demain';
-        return h('span', { class: 'demain', style: `left:${pct(m)}%` }, nom);
+        const premier = m / 1440 === 1; // le premier minuit s'écrit comme une heure, les suivants portent le jour
+        const date = premier ? null : d.apres_demain?.date;
+        const nom = premier ? fmt(m) : date ? dateLocale(date, { weekday: 'short' }) : 'après-demain';
+        return h('span', { class: premier ? '' : 'demain', style: `left:${pct(m)}%` }, nom);
       }));
     const piste = h('div', { class: 'acc-tl-piste', style: `width:${(total / largeurFenetre) * 100}%` }, barre, legende);
     const zone = h('div', {

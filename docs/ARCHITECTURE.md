@@ -36,7 +36,7 @@ Le téléphone lisait le podcast avec sa voix de synthèse (conflits avec Siri).
 - **Sujets** (`decouperSujets`) : les balises `§` / `§§` séparent les sujets ; sans balise, chaque paragraphe. Azure est appelé sujet par sujet ; au-delà de 18 requêtes elles sont espacées (quota gratuit : 20 par minute).
 - **Voix** (`assemblerVoix`) : silences de bord retirés, 2 s pleines entre les sujets, niveau -16 LUFS. Sans ffmpeg, la voix d'Azure est gardée avec ses pauses (un peu plus longues).
 - **Morceau** (`app.musique`) : importé dans Réglages, gardé sans silence de début ni de fin dans `data/musique/fond.flac`.
-- **Mixage** : `audio/<date>.musique.mp3`, à côté de la voix seule : musique en boucle sous la voix, fondu de 0,5 s au début et de 3 s à la fin, même durée. `<date>.musique.json` retient voix, morceau et volume ; tout changement refait la version (aujourd'hui et hier tout de suite, les autres à leur lecture). Un traitement à la fois.
+- **Mixage** : `audio/<date>.musique.mp3`, à côté de la voix seule : musique en boucle sous la voix, fondu de 0,5 s au début ; la voix finie, la musique remonte en 3 s jusqu'à -22 LUFS puis s'éteint en 0,5 s. `<date>.musique.json` retient voix, morceau et volume ; tout changement refait la version (aujourd'hui et hier tout de suite, les autres à leur lecture). Un traitement à la fois.
 - **Lecteur** : note de musique active par défaut, barrée quand coupée (choix mémorisé sur le téléphone) ; elle passe d'un fichier à l'autre à la même position. Deux fichiers plutôt que deux lecteurs : iOS ne laisse pas régler le volume depuis la page.
 - `MONMATIN_FFMPEG` : chemin de ffmpeg (défaut `ffmpeg`, installé par `deploy/install.sh`).
 

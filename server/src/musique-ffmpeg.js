@@ -4,7 +4,10 @@ import { spawn } from 'node:child_process';
 export const NIVEAU_VOIX = -16; // LUFS : volume de la voix (avec et sans musique)
 export const NIVEAU_REFERENCE = -9; // LUFS : niveau d'un morceau à « 100 % », pour que le réglage vaille quel que soit le fichier
 export const FONDU_DEBUT = 0.5; // secondes
-export const FONDU_FIN = 3;
+export const MONTEE_FIN = 3; // secondes : la voix finie, la musique remonte
+export const COUPE_FIN = 0.5; // puis s'éteint sans claquer
+export const NIVEAU_SORTIE = -22; // LUFS : niveau atteint à la fin, sous celui de la voix
+export const VERSION_MELANGE = 2; // à augmenter quand le mélange change : les versions existantes sont refaites
 const DUREE_MAX_MORCEAU = 900; // secondes gardées d'un morceau (mémoire : la coupe du silence final le charge en entier)
 const DELAI_MS = 180_000;
 // Voix : le compresseur retient les pointes avant le gain, pour que le limiteur n'ait presque rien à raboter (grésillement).
@@ -66,15 +69,18 @@ export async function preparerMorceau(bin, entree, sortie) {
   return mesurer(bin, sortie);
 }
 
-/** Voix + morceau en boucle, à `volume` % ; la musique finit en même temps que la voix. */
+/** Voix + morceau en boucle, à `volume` % ; la voix finie, la musique remonte seule puis s'arrête. */
 export async function melanger(bin, { voix, morceau, sortie, volume, lufsMorceau }) {
   const { duree } = await mesurer(bin, voix);
-  const gain = (NIVEAU_REFERENCE - lufsMorceau + 20 * Math.log10(Math.max(volume, 0.1) / 100)).toFixed(2);
-  const d = duree.toFixed(3);
+  // Gains en amplitude : sous la voix (réglage de l'utilisateur), puis à la sortie.
+  const sous = 10 ** ((NIVEAU_REFERENCE - lufsMorceau) / 20) * (Math.max(volume, 0.1) / 100);
+  const sortieForte = 10 ** ((NIVEAU_SORTIE - lufsMorceau) / 20);
+  const queue = MONTEE_FIN + COUPE_FIN;
+  const gain = `${sous.toFixed(6)}+${(sortieForte - sous).toFixed(6)}*clip((t-${duree.toFixed(3)})/${MONTEE_FIN},0,1)`;
   const filtre = [
-    '[0:a]aresample=44100,pan=stereo|c0=c0|c1=c0[v]',
-    `[1:a]atrim=duration=${d},volume=${gain}dB,afade=t=in:d=${FONDU_DEBUT},`
-      + `afade=t=out:st=${Math.max(0, duree - FONDU_FIN).toFixed(3)}:d=${FONDU_FIN}[m]`,
+    `[0:a]aresample=44100,pan=stereo|c0=c0|c1=c0,apad=pad_dur=${queue}[v]`,
+    `[1:a]atrim=duration=${(duree + queue).toFixed(3)},volume='${gain}':eval=frame,afade=t=in:d=${FONDU_DEBUT},`
+      + `afade=t=out:st=${(duree + MONTEE_FIN).toFixed(3)}:d=${COUPE_FIN}[m]`,
     '[v][m]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.97:level=false[s]',
   ].join(';');
   await lancer(bin, ['-i', voix, '-stream_loop', '-1', '-i', morceau, '-filter_complex', filtre, '-map', '[s]',

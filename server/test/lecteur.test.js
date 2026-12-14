@@ -417,3 +417,51 @@ test('musique de fond illisible : la voix seule prend le relais avant la voix du
   assert.equal(audio.getAttribute('src'), '/audio/a.mp3');
   assert.equal(synth.dits.length, 0);
 });
+
+test('fichier audio : fondu de 0,3 s à la pause et à la reprise', () => {
+  const audio = Object.assign(fauxAudio(), { volume: 1 });
+  const { l, h } = monter({ creerAudio: () => audio });
+  l.charger({ cle: 'a', texte: '', audioUrl: '/audio/a.mp3' });
+  l.ecouter();
+  assert.equal(audio.volume, 1, 'premier départ sans fondu');
+
+  l.pause();
+  assert.equal(l.etat, 'pause', 'le bouton réagit tout de suite');
+  h.avancer(150);
+  assert.ok(audio.volume > 0.3 && audio.volume < 0.7 && !audio.paused, 'à mi-chemin, le son baisse encore');
+  h.avancer(200);
+  assert.equal(audio.paused, true);
+  assert.equal(audio.volume, 1);
+
+  l.ecouter();
+  assert.equal(audio.paused, false);
+  assert.equal(audio.volume, 0);
+  h.avancer(150);
+  assert.ok(audio.volume > 0.3 && audio.volume < 0.7);
+  h.avancer(200);
+  assert.equal(audio.volume, 1);
+
+  l.pause(); // reprise avant la fin du fondu : jamais coupé
+  h.avancer(100);
+  l.basculer();
+  assert.equal(l.etat, 'lecture');
+  h.avancer(600);
+  assert.equal(audio.paused, false);
+  assert.equal(audio.volume, 1);
+
+  l.pause(); // arrêt pendant le fondu
+  l.arreter();
+  assert.equal(audio.paused, true);
+  assert.equal(audio.volume, 1);
+  assert.equal(h.actifs(), 0, 'aucun minuteur oublié');
+});
+
+test('fichier audio : volume non réglable (iPhone) → pause immédiate', () => {
+  const audio = Object.defineProperty(fauxAudio(), 'volume', { get: () => 1, set: () => {} });
+  const { l } = monter({ creerAudio: () => audio });
+  l.charger({ cle: 'a', texte: '', audioUrl: '/audio/a.mp3' });
+  l.ecouter();
+  l.pause();
+  assert.equal(audio.paused, true);
+  assert.equal(l.etat, 'pause');
+});
