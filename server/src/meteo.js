@@ -138,6 +138,22 @@ function enCeMoment(i) {
   ].join('');
 }
 
+/** Relevé gardé pour l'accueil : température actuelle et créneaux restants du jour de la ville. */
+export function releveDuJour({ instant, previsions, decalage }, maintenant) {
+  const secondes = Math.floor(maintenant.getTime() / 1000);
+  const jour = local(secondes, decalage).slice(0, 10);
+  const reste = previsions.filter((c) => c.dt >= secondes && local(c.dt, decalage).slice(0, 10) === jour);
+  const temperatures = [instant.main.temp, ...reste.flatMap((c) => [c.main?.temp_min ?? c.main?.temp, c.main?.temp_max ?? c.main?.temp])]
+    .filter(Number.isFinite);
+  const ciel = instant.weather?.[0]?.description;
+  return {
+    date: partiesParis(maintenant).date,
+    min_c: Math.round(Math.min(...temperatures)) || 0,
+    max_c: Math.round(Math.max(...temperatures)) || 0,
+    conditions: ciel ? `${ciel[0].toLocaleUpperCase('fr')}${ciel.slice(1)}` : null,
+  };
+}
+
 /** Paragraphes de la page. « Aujourd'hui » et « Demain » sont les jours de la ville ; seuls les créneaux à venir comptent. */
 export function composerLignes({ lieu, instant, previsions, decalage }, maintenant) {
   const secondes = Math.floor(maintenant.getTime() / 1000);
@@ -284,7 +300,7 @@ export function creerMeteo({ db, config, reglages, app }) {
       const client = app.clientNotion(jeton);
       const id = await resoudrePage(client);
       const page = await ecrirePage(client, id, composerLignes(meteo, maintenant));
-      majEtat({ page_id: id, page_url: page.url ?? null, dernier_succes: iso(maintenant), derniere_erreur: null });
+      majEtat({ page_id: id, page_url: page.url ?? null, dernier_succes: iso(maintenant), derniere_erreur: null, releve: releveDuJour(meteo, maintenant) });
       return true;
     } catch (e) {
       const message = cle() ? String(e.message).split(cle()).join('***') : String(e.message);

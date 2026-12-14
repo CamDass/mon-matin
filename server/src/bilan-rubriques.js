@@ -366,3 +366,23 @@ export function accrocheMeteo(rubriques, max = 110) {
   if (phrases[1] && `${sortie} ${phrases[1]}`.length <= max) sortie = `${sortie} ${phrases[1]}`;
   return sortie;
 }
+
+// « 4 à 9 °C », « de -2 à 5 degrés », « entre 4 et 9 °C » : l'unité est exigée (« de 8 à 10 h » n'est pas une température).
+const NOMBRE = String.raw`((?:(?<!au )moins |[-−])?\d{1,2}(?:[.,]\d)?)`;
+const UNITE = String.raw`(?:°\s?C?|degrés?(?![\p{L}]))`;
+const FOURCHETTE = new RegExp(String.raw`(?<![\p{L}\d.,])${NOMBRE}(?:\s?${UNITE})?\s+(?:à|et)\s+${NOMBRE}\s?${UNITE}(?!\s+de (?:plus|moins))`, 'iu');
+
+/** Températures du jour écrites dans la rubrique Météo : { min_c, max_c } ou null (rien n'est deviné). */
+export function fourchetteMeteo(rubriques) {
+  const blocs = rubriques?.find((r) => r.id === 'meteo')?.blocs ?? [];
+  const phrases = blocs.flatMap((b) => b.paragraphes).join(' ').split(/(?<=[.!?…])\s+/);
+  const valeur = (t) => Math.round(Number(t.replace(/^(?:moins |−)/i, '-').replace(',', '.'))) || 0;
+  for (const phrase of phrases) {
+    if (/\bdemain\b/i.test(phrase)) continue;
+    const m = FOURCHETTE.exec(phrase);
+    if (!m) continue;
+    const [min_c, max_c] = [valeur(m[1]), valeur(m[2])];
+    return min_c <= max_c && min_c >= -60 && max_c <= 60 ? { min_c, max_c } : null;
+  }
+  return null;
+}

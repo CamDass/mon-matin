@@ -3,7 +3,9 @@ import { VERSION } from '../config.js';
 import { ajouterJours, dateLocale, iso, libelleDate } from '../dates.js';
 import { calculerJours, prochainCourt, prochainsElements, statutActuel, statutCourt } from '../planning.js';
 import { compterAValider, listerProjets, tachesDuJour } from '../modeles.js';
-import { accroche, lireBilan, nombreMots } from '../bilans.js';
+import { accroche, lectureNotion, lireBilan, nombreMots } from '../bilans.js';
+import { fourchetteMeteo } from '../bilan-rubriques.js';
+import { lireParametre } from '../db.js';
 
 function salutation(maintenant) {
   const h = maintenant.getHours();
@@ -28,6 +30,20 @@ function projetsActifs(db) {
   return listerProjets(db, { statut: 'en_cours' });
 }
 
+/** Météo de l'accueil : celle du bilan, sinon le relevé OpenWeather du jour, sinon la fourchette lue dans un bilan Notion. */
+function meteoDuJour(db, contenu, aujourdhui) {
+  const m = contenu.meteo;
+  if (m && typeof m === 'object') {
+    return { min_c: m.min_c ?? null, max_c: m.max_c ?? null, conditions: m.conditions ?? null, conseil: m.conseil ?? null };
+  }
+  const releve = lireParametre(db, 'meteo_notion_etat', null)?.releve;
+  if (releve?.date === aujourdhui) {
+    return { min_c: releve.min_c, max_c: releve.max_c, conditions: releve.conditions, conseil: null };
+  }
+  const lue = fourchetteMeteo(lectureNotion(contenu)?.rubriques);
+  return lue ? { ...lue, conditions: null, conseil: null } : null;
+}
+
 /** Données communes à l'accueil et au widget. */
 function etatDuMoment(db, maintenant) {
   const aujourdhui = dateLocale(maintenant);
@@ -47,9 +63,8 @@ export function enregistrer(r) {
 
     const ligne = lireBilan(db, aujourdhui);
     let bilan = { date: aujourdhui, disponible: false, lu: false, lu_le: null, accroche: null, mots: null, avec_texte: false, source: null };
-    let meteo = null;
+    let contenu = {};
     if (ligne) {
-      let contenu = {};
       try { contenu = JSON.parse(ligne.contenu); } catch { /* illisible */ }
       bilan = {
         date: aujourdhui,
@@ -62,10 +77,6 @@ export function enregistrer(r) {
         avec_texte: !!contenu.podcast?.texte,
         source: contenu.source ?? null,
       };
-      const m = contenu.meteo;
-      if (m && typeof m === 'object') {
-        meteo = { min_c: m.min_c ?? null, max_c: m.max_c ?? null, conditions: m.conditions ?? null, conseil: m.conseil ?? null };
-      }
     }
 
     return {
@@ -74,7 +85,7 @@ export function enregistrer(r) {
       date_libelle: libelleDate(aujourdhui),
       statut_actuel: statut,
       bilan,
-      meteo,
+      meteo: meteoDuJour(db, contenu, aujourdhui),
       prochains,
       aujourdhui: jours[0],
       demain: jours[1],

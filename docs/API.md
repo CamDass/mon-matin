@@ -75,6 +75,7 @@ Le **bilan** est l'objet produit par l'agent de synthèse : format `agents/schem
   "notes_en_attente": 1
 }
 ```
+- `meteo` (ou `null`) : dans l'ordre, la météo du bilan du jour ; sinon le relevé OpenWeather du jour (météo écrite dans Notion) ; sinon, pour un bilan Notion, la fourchette de températures écrite dans sa rubrique Météo (`conditions` et `conseil` à `null`).
 - `statut_actuel.type` : `"cours" | "travail" | "evenement" | "trajet" | "libre" | "nuit"` (nuit = avant 07:00 ou après 22:30).
 - `prochains` : 6 prochains éléments (cours, travail, événements) à partir de maintenant, sur 7 jours, triés.
 - `taches_du_jour` : jusqu'à 5 tâches non faites, critiques puis importantes, échéance la plus proche d'abord.
