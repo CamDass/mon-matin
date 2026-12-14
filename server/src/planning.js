@@ -229,6 +229,20 @@ function intervalleEvenement(e) {
   return [a, Math.max(b, a)];
 }
 
+/** Intervalles occupés d'un jour, en minutes depuis minuit : cours et travail avec leurs trajets, événements horaires. */
+export function intervallesOccupes(cours, travail, evenements) {
+  const occupes = [];
+  for (const p of [...cours, ...travail]) {
+    const [a, b] = intervalle(p);
+    occupes.push([a - TRAJET_MIN, b + TRAJET_MIN]);
+  }
+  for (const e of evenements) {
+    const i = intervalleEvenement(e);
+    if (i) occupes.push(i);
+  }
+  return occupes;
+}
+
 /** Calcule un JourPlanning. */
 export function calculerJour(ctx, date) {
   const vacances = ctx.vacances.some((v) => v.debut <= date && date <= v.fin);
@@ -253,16 +267,7 @@ export function calculerJour(ctx, date) {
   }
   const evenements = ctx.evenements.get(date) ?? [];
 
-  const occupes = [];
-  for (const p of [...cours, ...travail]) {
-    const [a, b] = intervalle(p);
-    occupes.push([a - TRAJET_MIN, b + TRAJET_MIN]);
-  }
-  for (const e of evenements) {
-    const i = intervalleEvenement(e);
-    if (i) occupes.push(i);
-  }
-  const creneaux = complement(occupes, JOURNEE_DEBUT, JOURNEE_FIN).map(([a, b]) => ({ debut: enHeure(a), fin: enHeure(b) }));
+  const creneaux = complement(intervallesOccupes(cours, travail, evenements), JOURNEE_DEBUT, JOURNEE_FIN).map(([a, b]) => ({ debut: enHeure(a), fin: enHeure(b) }));
 
   let charge;
   if (travailStatut === 'inconnu') charge = 'inconnue';

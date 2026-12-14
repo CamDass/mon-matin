@@ -180,7 +180,7 @@ Rien à installer ni à configurer sur le serveur : après la mise à jour, tout
 2. Réglages → Notifications → « Activer sur cet appareil » → autoriser.
 3. « Envoyer un essai ».
 
-Même chose sur le PC (Chrome, Edge ou Firefox ; le navigateur doit tourner pour recevoir). Les choix (lesquelles, combien, à quelles heures) sont communs à tous les appareils. Les notifications arrivent même sans Tailscale : elles passent par les serveurs d'Apple, Google, etc., chiffrées ; leur texte s'affiche sur l'écran verrouillé. Il n'en faut Tailscale que pour ouvrir l'appli.
+Même chose sur le PC (Chrome, Edge ou Firefox ; le navigateur doit tourner pour recevoir). Les choix (lesquelles, combien, à quelles heures, même pendant un cours ou le travail) sont communs à tous les appareils ; toutes les heures sont permises, la journée allant de 6 h à 6 h. Les notifications arrivent même sans Tailscale : elles passent par les serveurs d'Apple, Google, etc., chiffrées ; leur texte s'affiche sur l'écran verrouillé. Il n'en faut Tailscale que pour ouvrir l'appli.
 
 Essai sans réponse : Réglages → Notifications affiche l'erreur à côté de l'appareil ; `journalctl -u mon-matin | grep notifications`. Sur l'iPhone, vérifie aussi Réglages → Notifications → Mon matin, et les modes Concentration.
 

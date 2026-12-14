@@ -90,7 +90,8 @@ export function sectionNotifications(section) {
     const heure = (libelle, valeur) => champTexte({ libelle, type: 'time', valeur });
 
     const actif = caseACocher('Envoyer des notifications', r.actif);
-    const motivation = caseACocher('Motivation, au hasard quand tu n’as rien', r.motivation.actif);
+    const pendant = caseACocher('Même pendant un cours, le travail ou un événement', r.pendant_activite);
+    const motivation = caseACocher('Motivation, au hasard', r.motivation.actif);
     const nombre = h('select', { id: 'notif-par-jour' },
       ...[1, 2, 3, 4, 5, 6].map((n) => h('option', { value: n, selected: n === r.motivation.par_jour }, String(n))));
     const debut = heure('Pas avant', r.motivation.debut);
@@ -105,6 +106,7 @@ export function sectionNotifications(section) {
     const enregistrer = bouton('Enregistrer', async () => {
       etat = await api.put('/notifications', {
         actif: actif.input.checked,
+        pendant_activite: pendant.input.checked,
         motivation: { actif: motivation.input.checked, par_jour: Number(nombre.value), debut: debut.input.value, fin: fin.input.value },
         bilan: { actif: bilan.input.checked, heure: heureBilan.input.value },
         echeances: { actif: echeances.input.checked, heure: heureEcheances.input.value },
@@ -115,9 +117,11 @@ export function sectionNotifications(section) {
 
     return h('div', {},
       actif.racine,
+      pendant.racine,
+      h('p', { class: 'meta' }, 'Décoché, la motivation, les échéances et le retard attendent un moment libre (trajets compris). Si ton planning de travail n’est pas à jour, l’appli ne peut pas savoir que tu travailles.'),
+      h('p', { class: 'meta' }, 'La journée des notifications va de 6 h à 6 h : de 22:00 à 02:00 est une plage valable, 06:00 à 06:00 couvre tout.'),
       h('hr', { class: 'ins-sep' }),
       motivation.racine,
-      h('p', { class: 'meta' }, 'Jamais pendant tes cours, ton travail (trajets compris) ou un événement. Si ton planning de travail n’est pas à jour, l’appli ne peut pas savoir que tu travailles.'),
       h('div', { class: 'ins-champ' }, h('label', { for: 'notif-par-jour' }, 'Messages par jour'), nombre),
       h('div', { class: 'ins-heures' }, debut.racine, fin.racine),
       h('hr', { class: 'ins-sep' }),
@@ -125,7 +129,7 @@ export function sectionNotifications(section) {
       h('hr', { class: 'ins-sep' }),
       echeances.racine, heureEcheances.racine,
       retard.racine, heureRetard.racine,
-      h('p', { class: 'meta' }, 'Échéances et retard : un résumé par jour, au premier moment libre après l’heure choisie.'),
+      h('p', { class: 'meta' }, 'Échéances et retard : un résumé par jour, à l’heure choisie ou, si tu es occupé, au premier moment libre dans les 6 h qui suivent.'),
       h('div', { class: 'ins-actions' }, enregistrer));
   }
 

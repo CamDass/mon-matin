@@ -144,9 +144,15 @@ test('routes : réglages, abonnement contrôlé, essai, appareil périmé retir�
     assert.equal(r.corps.reglages.motivation.par_jour, 4);
     assert.equal(r.corps.reglages.motivation.debut, '09:00');
     assert.equal(r.corps.reglages.retard.actif, false);
-    for (const faux of [{ motivation: { par_jour: 9 } }, { echeances: { heure: '23:00' } }, { motivation: { debut: '20:00', fin: '10:00' } }, { actif: 'oui' }]) {
+    for (const faux of [{ motivation: { par_jour: 9 } }, { echeances: { heure: '25:00' } }, { motivation: { debut: '20:00', fin: '10:00' } }, { motivation: { debut: '02:00', fin: '08:00' } }, { actif: 'oui' }, { pendant_activite: 1 }]) {
       assert.equal((await t.put('/api/notifications', faux)).statut, 400, JSON.stringify(faux));
     }
+
+    // Toutes les heures, tant que le début précède la fin dans une journée de 6 h à 6 h.
+    for (const [debut, fin] of [['22:00', '02:00'], ['06:00', '06:00'], ['05:00', '06:00']]) {
+      assert.equal((await t.put('/api/notifications', { motivation: { debut, fin } })).statut, 200, `${debut}-${fin}`);
+    }
+    assert.equal((await t.put('/api/notifications', { echeances: { heure: '01:30' }, pendant_activite: true })).corps.reglages.pendant_activite, true);
 
     const autre = fauxAbonne('autre');
     assert.equal((await t.post('/api/notifications/abonnement', { ...autre.abonnement, endpoint: 'https://192.168.1.10/x' })).statut, 400);
@@ -182,7 +188,7 @@ test('motivation : le bon nombre, jamais pendant le travail, son trajet ou un é
     enregistrerTravail(t.db, { plages: [{ date: JOUR, debut: '09:00', fin: '15:00' }], aJour: JOUR });
     t.db.prepare("INSERT INTO evenements (id, titre, date, debut, fin, source) VALUES ('e1', 'Dentiste', ?, '17:00', '18:00', 'manuel')").run(JOUR);
     for (let essai = 0; essai < 3; essai++) {
-      ecrireParametre(t.db, 'notifications_jour', null);
+      ecrireParametre(t.db, 'notifications_journee', null);
       const envois = await derouler(t.app, 0, 24);
       assert.ok(envois.length >= 1 && envois.length <= 4, `envois : ${envois.length}`);
       for (const e of envois) {
@@ -211,6 +217,48 @@ test('échéances et retard : une fois par jour, après le travail', async () =>
     assert.equal(envois[0].corps, '« Payer la facture » : 3 jours de retard.');
     assert.equal(envois[1].corps, 'Aujourd’hui : « Rendre le dossier ». Demain : « Appeler la banque ».');
     assert.equal(lus().length, 2);
+  } finally {
+    await t.fermer();
+  }
+});
+
+test('pendant une activité : attend par défaut, envoie si on l’autorise', async () => {
+  const { t } = await monter();
+  try {
+    seulement(t, 'echeances', { heure: '10:00' });
+    tache(t.db, 't1', 'Rendre le dossier', JOUR);
+    enregistrerTravail(t.db, { plages: [{ date: JOUR, debut: '09:00', fin: '18:00' }], aJour: JOUR });
+    assert.equal((await t.app.notifications.verifier(a('10:00'))).length, 0);
+    t.app.notifications.ecrireReglages({ pendant_activite: true });
+    assert.equal((await t.app.notifications.verifier(a('10:01'))).length, 1);
+  } finally {
+    await t.fermer();
+  }
+});
+
+test('journée de 6 h à 6 h : la nuit compte pour la veille', async () => {
+  const { t } = await monter();
+  try {
+    seulement(t, 'echeances', { heure: '01:00' });
+    tache(t.db, 't1', 'Rendre le dossier', JOUR);
+    // 00:30 le 15 : encore la journée du 14, avant l'heure réglée.
+    assert.equal((await t.app.notifications.verifier(a('00:30', '2026-12-15'))).length, 0);
+    const [m] = await t.app.notifications.verifier(a('01:00', '2026-12-15'));
+    assert.equal(m.corps, 'Aujourd’hui : « Rendre le dossier ».');
+
+    seulement(t, 'motivation', { par_jour: 1, debut: '23:00', fin: '02:00' });
+    ecrireParametre(t.db, 'notifications_journee', null);
+    const envois = [];
+    for (const [date, heures] of [[JOUR, ['23']], ['2026-12-15', ['00', '01', '02', '03']]]) {
+      for (const h of heures) {
+        for (let min = 0; min < 60; min++) {
+          const heure = `${h}:${String(min).padStart(2, '0')}`;
+          if ((await t.app.notifications.verifier(a(heure, date))).length) envois.push(heure);
+        }
+      }
+    }
+    assert.equal(envois.length, 1);
+    assert.ok(envois[0] >= '23:00' || envois[0] < '02:00', envois[0]);
   } finally {
     await t.fermer();
   }

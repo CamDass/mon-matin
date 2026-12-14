@@ -186,15 +186,15 @@ Aucun OAuth navigateur : une clé JSON de compte de service, et l'utilisateur pa
 
 ### Notifications
 Web Push (RFC 8291/8292) sans dépendance ; code dans `server/src/notifications.js` et `push.js`. Les clés VAPID sont créées au premier appel et gardées en base ; rien à configurer.
-- `GET /api/notifications` → `{ "cle_publique", "reglages": { "actif", "motivation": { "actif", "par_jour", "debut", "fin" }, "bilan": { "actif", "heure" }, "echeances": { "actif", "heure" }, "retard": { "actif", "heure" } }, "appareils": [ { "id", "nom", "cree_le", "erreur" } ] }`. Jamais la clé privée ni les adresses d'abonnement.
-- `PUT /api/notifications` : mêmes champs que `reglages`, tous facultatifs. `par_jour` de 1 à 6 ; heures entre 07:00 et 22:00, sauf celle du bilan (libre).
+- `GET /api/notifications` → `{ "cle_publique", "reglages": { "actif", "pendant_activite", "motivation": { "actif", "par_jour", "debut", "fin" }, "bilan": { "actif", "heure" }, "echeances": { "actif", "heure" }, "retard": { "actif", "heure" } }, "appareils": [ { "id", "nom", "cree_le", "erreur" } ] }`. Jamais la clé privée ni les adresses d'abonnement.
+- `PUT /api/notifications` : mêmes champs que `reglages`, tous facultatifs. `par_jour` de 1 à 6 ; toutes les heures sont acceptées. La journée va de 6 h à 6 h : `motivation.debut` doit précéder `motivation.fin` dans cet ordre (22:00 → 02:00 est valable ; une fin à 06:00 est la fin de la journée).
 - `POST /api/notifications/abonnement` `{ "endpoint", "keys": { "p256dh", "auth" } }` (`PushSubscription.toJSON()`) → comme le `GET`, plus `id`. 400 si l'adresse n'est pas un service de push connu (Apple, Google, Mozilla, Microsoft), 415 sans `Content-Type: application/json`, 409 au-delà de 10 appareils.
 - `DELETE /api/notifications/appareils/:id` → retire un appareil.
 - `POST /api/notifications/essai` `{ "id"? }` → envoie un essai (à un appareil ou à tous) : comme le `GET`, plus `{ "envoyes", "erreurs" }`. 409 sans appareil. Un abonnement périmé (404/410) est retiré.
 
-Quand elles partent (heure de Paris, vérifié chaque minute) :
-- **Motivation** : `par_jour` moments tirés au sort dans les créneaux libres du planning, entre `debut` et `fin`, à une heure d'écart au moins. Jamais pendant un cours ou le travail (30 min de trajet comprises) ni un événement horaire. Un planning de travail inconnu compte comme libre. Le texte vient des projets en cours et des tâches à faire.
-- **Échéances** (du jour et du lendemain) et **retard** : une fois par jour chacun, au premier moment libre à partir de l'heure réglée ; rien s'il n'y a rien.
+Quand elles partent (heure de Paris, vérifié chaque minute ; journée de 6 h à 6 h, sauf le bilan qui suit le calendrier). « Libre » = ni cours ni travail (30 min de trajet comprises) ni événement horaire ; `pendant_activite` supprime cette attente.
+- **Motivation** : `par_jour` moments libres tirés au sort entre `debut` et `fin`, à une heure d'écart au moins. Un planning de travail inconnu compte comme libre. Le texte vient des projets en cours et des tâches à faire.
+- **Échéances** (du jour et du lendemain) et **retard** : une fois par jour chacun, au premier moment libre dans les 6 h à partir de l'heure réglée ; rien s'il n'y a rien.
 - **Bilan** : une fois, à partir de l'heure réglée (pendant 6 h au plus), s'il n'est pas déjà lu ; attend l'audio Azure 20 min au plus. Envoyé même pendant le travail.
 
 ### Widget (Scriptable, iPhone)
