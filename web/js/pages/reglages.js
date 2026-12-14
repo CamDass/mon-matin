@@ -14,10 +14,15 @@ const ETAPES = {
   voix: 'Version audio',
 };
 
+// Icônes raster de la coquille (fichiers de web/icons), à la même taille que les icônes SVG.
+const iconeImage = (nom) => h('img', {
+  class: 'icone', src: `icons/${nom}`, alt: '', width: 20, height: 20, 'aria-hidden': 'true',
+});
+
 // Sections repliées par défaut : on les ouvre en touchant leur titre.
 const section = (nomIcone, titre, ...contenu) => h('details', { class: 'carte ins-section' },
   h('summary', {},
-    h('span', { class: 'ins-nom' }, icone(nomIcone), h('h3', {}, titre)),
+    h('span', { class: 'ins-nom' }, typeof nomIcone === 'string' ? icone(nomIcone) : nomIcone, h('h3', {}, titre)),
     h('span', { class: 'fleche', 'aria-hidden': 'true' })), ...contenu);
 
 export async function afficher(ctx) {
@@ -117,7 +122,7 @@ export async function afficher(ctx) {
   }
 
   // ------------------------------------------------ Claude
-  const sectionClaude = () => section('etincelle', 'Claude', panneauClaude({ titre: 'Compte Claude' }));
+  const sectionClaude = () => section(iconeImage('claude.png'), 'Claude', panneauClaude({ titre: 'Compte Claude' }));
 
   // ------------------------------------------------ Assistant
   function sectionAssistant(messageOk) {
@@ -786,7 +791,7 @@ export async function afficher(ctx) {
     minuteurs.push(() => clearTimeout(lecture));
     lire();
 
-    return section('actualiser', 'Mise à jour', explication, statut, detail, msg.el, h('div', { class: 'ins-actions' }, bouton), details);
+    return section(iconeImage('maj.png'), 'Mise à jour', explication, statut, detail, msg.el, h('div', { class: 'ins-actions' }, bouton), details);
   }
 
   groupeAppli = h('div', { class: 'ins-groupe' }, sectionAssistant(), sectionAssistantNotes(), sectionAPropos(), sectionMeteo(), sectionTgtg());
