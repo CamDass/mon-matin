@@ -53,6 +53,21 @@ function egalTempsConstant(a, b) {
   return crypto.timingSafeEqual(ha, hb) && String(a).length === String(b).length;
 }
 
+/**
+ * Écriture demandée par la page d'un autre site ? Le navigateur l'annonce (Sec-Fetch-Site, sinon Origin) et la page
+ * ne peut pas le cacher ; les agents et les scripts n'envoient ni l'un ni l'autre. Derrière `tailscale serve`,
+ * l'adresse demandée est dans Host ou X-Forwarded-Host.
+ */
+function venueDUnAutreSite(req) {
+  const site = req.headers['sec-fetch-site'];
+  if (site) return site !== 'same-origin' && site !== 'none';
+  const origine = req.headers.origin;
+  if (!origine) return false;
+  let hote;
+  try { hote = new URL(origine).host; } catch { return true; }
+  return hote !== req.headers.host && hote !== req.headers['x-forwarded-host'];
+}
+
 function envoyerJson(res, statut, corps) {
   const texte = JSON.stringify(corps);
   res.statusCode = statut;
@@ -183,6 +198,7 @@ export function creerApp(config) {
   };
 
   async function traiterApi(req, res, url) {
+    if (AVEC_CORPS.has(req.method) && venueDUnAutreSite(req)) throw new ErreurHttp(403, 'requête venue d’un autre site : refusée');
     const trouve = routeur.trouver(req.method === 'HEAD' ? 'GET' : req.method, url.pathname);
     if (!trouve) throw new ErreurHttp(404, 'route inconnue');
     const { route, params } = trouve;

@@ -15,6 +15,7 @@ Tout est en JSON UTF-8, préfixe `/api`. Fuseau : Europe/Paris (le serveur fixe 
   - Routes « agents » (marquées 🔑) : en-tête `Authorization: Bearer <MONMATIN_JETON_AGENTS>`, sinon 401.
   - Exceptions au contrôle de login : `GET /api/sante`, et toute requête portant le jeton des agents valide (agents et scrapers locaux n'ont pas d'en-tête Tailscale).
   - En dev (`MONMATIN_LOGINS` vide), pas de contrôle de login.
+  - Écritures (`POST`, `PUT`, `PATCH`, `DELETE`) venues de la page d'un autre site : 403. Le serveur lit `Sec-Fetch-Site` (seuls `same-origin` et `none` passent), à défaut `Origin` (même hôte que `Host` ou `X-Forwarded-Host`). Les agents et les scripts, qui n'envoient ni l'un ni l'autre, ne sont pas concernés.
 
 ## Modèle
 

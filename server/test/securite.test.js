@@ -114,3 +114,37 @@ test('MONMATIN_LOGINS défini : 403 sans en-tête Tailscale-User-Login valide', 
     await p.fermer();
   }
 });
+
+test('écriture venue de la page d’un autre site : refusée ; appli, agents et scripts : acceptés', async () => {
+  const notes = () => t.db.prepare('SELECT COUNT(*) AS n FROM notes').get().n;
+  const envoyer = (enTetes, chemin = '/api/notes', methode = 'POST') => fetch(t.base + chemin, {
+    method: methode,
+    headers: { 'Content-Type': 'text/plain', ...enTetes },
+    body: JSON.stringify({ texte: 'note' }),
+  });
+  const avant = notes();
+  for (const enTetes of [
+    { 'Sec-Fetch-Site': 'cross-site', Origin: 'https://pirate.example' },
+    { 'Sec-Fetch-Site': 'same-site' },
+    { Origin: 'https://pirate.example' },
+    { Origin: 'null' },
+  ]) {
+    assert.equal((await envoyer(enTetes)).status, 403, JSON.stringify(enTetes));
+  }
+  // Sans corps : une page étrangère n'a même pas besoin de pré-requête.
+  const sansCorps = await fetch(`${t.base}/api/maj`, { method: 'POST', headers: { 'Sec-Fetch-Site': 'cross-site' } });
+  assert.equal(sansCorps.status, 403);
+  assert.equal((await envoyer({ 'Sec-Fetch-Site': 'cross-site' }, '/api/notes', 'DELETE')).status, 403);
+  assert.equal(notes(), avant, 'rien n’a été écrit');
+
+  for (const enTetes of [
+    { 'Sec-Fetch-Site': 'same-origin', Origin: 'https://mon-matin.exemple.ts.net' },
+    { Origin: t.base },
+    { Origin: 'https://mon-matin.exemple.ts.net', 'X-Forwarded-Host': 'mon-matin.exemple.ts.net' },
+    {},
+  ]) {
+    assert.equal((await envoyer(enTetes)).status, 201, JSON.stringify(enTetes));
+  }
+  // La lecture reste ouverte : sans en-têtes CORS, l'autre site ne peut pas lire la réponse.
+  assert.equal((await fetch(`${t.base}/api/sante`, { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 200);
+});
