@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { demarrerApp } from './aide.js';
 import { bloc, fauxNotion, uuid, PARENT } from './faux-notion.js';
-import { codePays, composerLignes, MAX_ESSAIS, TITRE_PAGE } from '../src/meteo.js';
+import { codePays, composerLignes, MAX_ESSAIS, resumeAccueil, TITRE_PAGE } from '../src/meteo.js';
 import { envClaude } from '../src/claude.js';
 
 const CLE = 'cle-openweather-de-test';
@@ -236,5 +236,89 @@ test('météo : planificateur coupé en test, clé retirée de l’environnement
     assert.equal(envClaude(null, { OPENWEATHER_API_KEY: CLE }).OPENWEATHER_API_KEY, undefined);
   } finally {
     await t.fermer();
+  }
+});
+
+const PARIS = { lieu: { nom: 'Paris', pays: 'FR' }, decalage: 3600 };
+const enMinutes = (minutes) => encodeURIComponent(new Date(MAINTENANT.getTime() + minutes * 60_000).toISOString());
+
+test('météo accueil : ciel, précipitations à venir, température de l’après-midi', () => {
+  const avant = resumeAccueil({ ...PARIS, instant: INSTANT, previsions: PREVISIONS }, MAINTENANT);
+  assert.equal(avant.ville, 'Paris');
+  assert.equal(avant.temp_c, 3);
+  assert.equal(avant.ressenti_c, 1);
+  assert.equal(avant.conditions, 'Brume');
+  assert.equal(avant.texte, "brume, pluie vers 16 h, 9 °C l'après-midi");
+  assert.deepEqual([avant.min_c, avant.max_c], [2, 9], 'créneau passé ignoré');
+
+  // Il pleut : « averses jusqu'à 11 h, 9 °C l'après-midi ».
+  const maintenant = new Date('2026-12-14T10:05:00+01:00');
+  const averses = { main: { temp: 6, feels_like: 4 }, weather: [{ main: 'Rain', description: 'averses' }], rain: { '1h': 0.4 } };
+  const previsions = [
+    creneau('2026-12-14T11:00:00+01:00', 7, { pop: 0.7, rain: { '3h': 1 } }),
+    creneau('2026-12-14T14:00:00+01:00', 9, { pop: 0.1 }),
+    creneau('2026-12-14T17:00:00+01:00', 8),
+  ];
+  const r = resumeAccueil({ ...PARIS, instant: averses, previsions }, maintenant);
+  assert.equal(r.texte, "averses jusqu'à 11 h, 9 °C l'après-midi");
+  assert.equal(r.temp_c, 6);
+
+  // Après 15 h : plus de température d'après-midi ; plus aucune prévision : ciel actuel seul.
+  assert.equal(resumeAccueil({ ...PARIS, instant: INSTANT, previsions: PREVISIONS }, hm('16:30')).texte, 'brume');
+  assert.equal(resumeAccueil({ ...PARIS, instant: INSTANT, previsions: [] }, MAINTENANT).texte, 'brume');
+});
+
+test('météo accueil : relevé à l’ouverture de la page, réutilisé 5 minutes, ancien relevé gardé en cas de panne', async () => {
+  const { t, f } = await preparer([racine, bilans]);
+  try {
+    let r = await t.get(`/api/meteo?maintenant=${enMinutes(0)}`);
+    assert.equal(r.statut, 200);
+    assert.equal(r.corps.meteo.ville, 'Paris');
+    assert.equal(r.corps.meteo.temp_c, 3);
+    assert.equal(f.appels.length, 3, 'géocodage, prévisions, instant présent');
+    assert.ok(!r.texte.includes(CLE) && !r.texte.includes('appid'));
+
+    await t.get(`/api/meteo?maintenant=${enMinutes(4)}`);
+    assert.equal(f.appels.length, 3, 'moins de 5 minutes : pas de nouvel appel');
+    await t.get(`/api/meteo?maintenant=${enMinutes(6)}`);
+    assert.equal(f.appels.length, 6, 'plus de 5 minutes : nouveau relevé');
+
+    // L'accueil porte le relevé en direct, sans appel réseau.
+    const accueil = (await t.get(`/api/accueil?maintenant=${enMinutes(7)}`)).corps;
+    assert.equal(accueil.meteo.source, 'openweather');
+    assert.equal(accueil.meteo.ville, 'Paris');
+    assert.equal(f.appels.length, 6);
+
+    // Panne : pas d'erreur HTTP, l'ancien relevé (moins de 3 h) reste affiché ; au-delà, plus rien.
+    f.meteo.panne = true;
+    r = await t.get(`/api/meteo?maintenant=${enMinutes(60)}`);
+    assert.equal(r.statut, 200);
+    assert.equal(r.corps.meteo.temp_c, 3);
+    assert.ok(!r.texte.includes(CLE));
+    r = await t.get(`/api/meteo?maintenant=${enMinutes(60 + 200)}`);
+    assert.equal(r.corps.meteo, null);
+  } finally {
+    await t.fermer();
+  }
+});
+
+test('météo accueil : ville du bilan (coordonnées connues) sans géocodage ; rien sans clé ni lieu', async () => {
+  const { t, f } = await preparer([racine, bilans], {}, { reglage: { ville: null, pays: null } });
+  try {
+    assert.equal((await t.get('/api/meteo')).corps.meteo, null, 'aucun lieu');
+    t.app.reglages.ecrireMeteo({ ville: 'Lille', lat: 50.63, lon: 3.06 });
+    const r = await t.get(`/api/meteo?maintenant=${enMinutes(0)}`);
+    assert.equal(r.corps.meteo.ville, 'Lille');
+    assert.deepEqual(f.appels.map((u) => u.pathname), ['/data/2.5/forecast', '/data/2.5/weather']);
+    assert.equal(f.appels[0].searchParams.get('lat'), '50.63');
+  } finally {
+    await t.fermer();
+  }
+  const sansCle = await preparer([racine, bilans], {}, { cle: null });
+  try {
+    assert.equal((await sansCle.t.get('/api/meteo')).corps.meteo, null);
+    assert.equal(sansCle.f.appels.length, 0);
+  } finally {
+    await sansCle.t.fermer();
   }
 });

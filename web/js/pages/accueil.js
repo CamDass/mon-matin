@@ -346,6 +346,12 @@ export async function afficher(ctx) {
   function ligneMeteo() {
     const m = d.meteo;
     if (!m) return null;
+    // Relevé en direct (OpenWeather) : « Lille 6 °C · averses jusqu'à 11 h, 9 °C l'après-midi ».
+    if (m.temp_c != null) {
+      const actuel = `${m.ville ? `${m.ville} ` : ''}${m.temp_c} °C`;
+      return h('p', { class: 'acc-meteo' }, icone('meteo', 20),
+        h('span', {}, h('b', {}, actuel), m.texte || m.conditions ? ` · ${m.texte || m.conditions}` : null));
+    }
     const temp = m.min_c != null && m.max_c != null ? `${m.min_c} à ${m.max_c} °C` : null;
     return h('p', { class: 'acc-meteo' }, icone('meteo', 20),
       h('span', {}, temp ? h('b', {}, temp) : null, temp && m.conditions ? ' · ' : null, m.conditions || null));
@@ -647,7 +653,7 @@ export async function afficher(ctx) {
       h('div', { class: 'acc' },
         carteMaintenant(),
         carteBilan(),
-        ligneMeteo(),
+        h('div', { class: 'acc-meteo-zone', id: 'acc-meteo-zone' }, ligneMeteo()),
         noteAssistant(),
         prochainement(),
         priorites(),
@@ -681,8 +687,20 @@ export async function afficher(ctx) {
     } catch {}
   }
 
+  // Météo en direct : relevée à chaque ouverture de la page (le serveur réutilise un relevé de moins de 5 minutes).
+  async function actualiserMeteo() {
+    try {
+      const { meteo } = await api.get('/meteo');
+      const zone = document.getElementById('acc-meteo-zone');
+      if (!meteo || !zone || !ctx.actif()) return;
+      d.meteo = meteo;
+      remplir(zone, ligneMeteo());
+    } catch {}
+  }
+
   rendre();
   prechargerBilan();
+  actualiserMeteo();
   const minuteur = setInterval(() => !document.hidden && rafraichir(), 60000);
   return {
     quitter() {

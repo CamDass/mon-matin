@@ -68,6 +68,9 @@ export function enregistrer(r) {
       }
     }
 
+    // Météo en direct (OpenWeather) si un relevé récent existe, sinon celle du bilan.
+    meteo = ctx.app.meteoNotion.meteoEnCache(maintenant) ?? meteo;
+
     return {
       maintenant: iso(maintenant),
       salutation: salutation(maintenant),
@@ -89,6 +92,9 @@ export function enregistrer(r) {
       installation_terminee: ctx.app.reglages.terminee(),
     };
   });
+
+  // Relevé météo en direct pour l'accueil : appelé à l'ouverture de la page (relevé de moins de 5 min réutilisé). Jamais d'erreur HTTP.
+  r.get('/api/meteo', async (ctx) => ({ meteo: await ctx.app.meteoNotion.meteoAccueil(ctx.maintenant()) }));
 
   r.get('/api/widget', (ctx) => {
     const maintenant = ctx.maintenant();
