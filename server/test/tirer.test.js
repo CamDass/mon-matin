@@ -43,7 +43,7 @@ test('sous le seuil : résistance, aucun rayon, retour sans actualiser', () => {
 test('maintien : relâcher avant le cinquième rayon ne valide rien ; repasser sous le seuil rétracte', () => {
   const { t, avancer, tirer, vue, tacs } = monter();
   tirer(FRANC);
-  avancer(300);
+  avancer(Math.round(REGLAGES.CHARGE / 2));
   assert.equal(t.etat, 'maintien');
   assert.ok(vue().charge > 0.3 && vue().charge < 0.7);
   t.deplacer(60);
@@ -51,7 +51,7 @@ test('maintien : relâcher avant le cinquième rayon ne valide rien ; repasser s
   assert.equal(t.etat, 'tirage');
   assert.equal(vue().charge, 0);
   t.deplacer(FRANC);
-  avancer(300);
+  avancer(Math.round(REGLAGES.CHARGE / 2));
   assert.equal(t.lacher(), false);
   avancer(400);
   assert.equal(t.etat, 'repos');
