@@ -137,7 +137,7 @@ Un arbre de petits appels Claude Code (routeur sur Sonnet, niveaux 1 et 2 sur Ha
 
 ### Notion
 - `GET /api/notion` → `{ "configure": bool, "pages": { "objectifs", "emploi_du_temps", "memoire" }, "derniere": { ok, erreurs, objectifs, emploi_du_temps, le }|null }`.
-- `POST /api/notion/synchroniser` → lance la synchro tout de suite (sinon toutes les 10 min) → même objet que `derniere`. Elle commence par envoyer les tâches et projets de l'appli pas encore dans Notion ; `envoi: { taches, projets, reprises }` n'apparaît que si quelque chose est parti. Les erreurs d'envoi (immédiat ou synchro) sont dans `erreurs` / `ok`.
+- `POST /api/notion/synchroniser` → lance la synchro tout de suite (sinon toutes les 10 min) → même objet que `derniere` (503 si Notion n'est pas relié). C'est le bouton « Actualiser maintenant » de Réglages → Notion : il relit **tout** ce qui vient de Notion (tâches et projets, planning de travail, repos, vacances) et, quand le bilan est en mode « Lu dans Notion », relit aussi les bilans : la réponse porte alors `bilans: { ok, nombre, erreurs, page, resume }` (son propre résultat, `ok` ne le prend pas en compte). Elle commence par envoyer les tâches et projets de l'appli pas encore dans Notion ; `envoi: { taches, projets, reprises }` n'apparaît que si quelque chose est parti. Les erreurs d'envoi (immédiat ou synchro) sont dans `erreurs` / `ok`.
 - Objectifs : une case à cocher = une tâche ; priorité tirée de la section (Critique / Important / S'en rappeler) ou de la couleur. Emploi du temps : lignes « Lundi 2 : 09:30 à 19:00 », « Mardi 1er décembre : repos », « Jeudi 3 au dimanche 6 décembre : inconnu », section vacances.
 
 ### Installation (Claude)

@@ -77,7 +77,13 @@ export function enregistrer(r) {
   });
   r.post('/api/notion/synchroniser', async ({ app }) => {
     if (!app.reglages.notion().jeton) throw new ErreurHttp(503, "Notion non configuré (écran d'installation ou MONMATIN_NOTION_TOKEN)");
-    return app.synchroniserNotion();
+    // Tout ce qui se lit dans Notion, maintenant : tâches et projets (page Objectifs), planning de travail et vacances
+    // (page Emploi du temps) et, en mode « Lu dans Notion », les bilans. `bilans` n'est présent que dans ce dernier cas.
+    const [notion, bilans] = await Promise.all([
+      app.synchroniserNotion(),
+      app.reglages.bilan().source === 'notion' ? app.bilanNotion.synchroniser() : null,
+    ]);
+    return bilans ? { ...notion, bilans } : notion;
   });
 
   // ------------------------------------------------------------ Agents 🔑

@@ -1,5 +1,5 @@
 // Réglages : Notion, Claude, assistant, À propos de toi, bilan du matin, notifications, météo, Too Good To Go.
-import { h, remplir, toast, confirmer, quand, isoDate, heureDe, lienExterne, icone } from '../ui.js';
+import { h, remplir, toast, confirmer, quand, isoDate, heureDe, lienExterne, icone, dateLocale } from '../ui.js';
 import { api } from '../api.js';
 import {
   champTexte, champZone, champAPropos, messages, occupe, copiable,
@@ -65,6 +65,50 @@ export async function afficher(ctx) {
     const zone = h('div');
     let changer = false;
     const msg = messages();
+    const resultat = h('div', { 'aria-live': 'polite' }); // compte rendu de la dernière actualisation à la main
+
+    const pluriel = (n, un, plusieurs) => `${n} ${n > 1 ? plusieurs : un}`;
+    // Ce que l'actualisation a lu dans Notion, une ligne par page (planning en tête).
+    function resumerActualisation(r) {
+      const lignes = [];
+      const edt = r.emploi_du_temps;
+      if (edt) {
+        lignes.push(`Planning de travail : à jour jusqu'au ${edt.a_jour_jusqu_au ? dateLocale(edt.a_jour_jusqu_au) : '(date inconnue)'} — ${pluriel(edt.plages, 'plage', 'plages')}, ${pluriel(edt.repos, 'jour de repos', 'jours de repos')}, ${pluriel(edt.vacances, 'période de vacances', 'périodes de vacances')}.`);
+      } else if (!notion.pages?.emploi_du_temps?.url) {
+        lignes.push('Planning de travail : la page « Emploi du temps » n’est pas reliée.');
+      }
+      if (r.objectifs) {
+        const o = r.objectifs;
+        const changes = [o.creees && pluriel(o.creees, 'créée', 'créées'), o.maj && pluriel(o.maj, 'mise à jour', 'mises à jour'), o.supprimees && pluriel(o.supprimees, 'supprimée', 'supprimées')].filter(Boolean);
+        lignes.push(`Tâches et projets : ${pluriel(o.cases, 'case lue', 'cases lues')}${changes.length ? ` (${changes.join(', ')})` : ', rien de changé'}.`);
+      }
+      if (r.envoi) lignes.push(`Envoyé dans Notion : ${pluriel(r.envoi.taches || 0, 'tâche', 'tâches')}, ${pluriel(r.envoi.projets || 0, 'projet', 'projets')}.`);
+      if (r.bilans) lignes.push(r.bilans.ok ? `Bilans : ${pluriel(r.bilans.nombre || 0, 'bilan lu', 'bilans lus')}.` : 'Bilans : la lecture a échoué.');
+      return lignes;
+    }
+
+    function afficherActualisation(r) {
+      const erreurs = [...(r.erreurs || []), ...(r.bilans && !r.bilans.ok ? (r.bilans.erreurs || []) : [])];
+      remplir(resultat,
+        h('ul', { class: 'meta ins-resume' }, ...resumerActualisation(r).map((l) => h('li', {}, l))),
+        erreurs.length ? h('ul', { class: 'ins-msg erreur', role: 'alert' }, ...erreurs.map((e) => h('li', {}, e))) : null);
+    }
+
+    const actualiser = h('button', {
+      type: 'button', class: 'secondaire',
+      onclick: () => occupe(actualiser, async () => {
+        msg.vider();
+        remplir(resultat, h('p', { class: 'meta' }, 'Actualisation en cours…'));
+        try {
+          const r = await api.post('/notion/synchroniser', {});
+          afficherActualisation(r);
+          if (r.ok && (!r.bilans || r.bilans.ok)) toast('Notion est actualisé.');
+        } catch (e) {
+          remplir(resultat);
+          msg.erreur(e.message);
+        }
+      }),
+    }, 'Actualiser maintenant');
 
     function rendre() {
       if (!notion.configure || changer) {
@@ -99,6 +143,9 @@ export async function afficher(ctx) {
           notion.fin_jeton ? h('span', { class: 'meta' }, ` Jeton se terminant par ${notion.fin_jeton}`) : null),
         env ? h('p', { class: 'meta' }, 'Le jeton vient de la configuration du serveur : il ne se change pas d’ici.') : null,
         listePages(notion.pages),
+        h('p', { class: 'meta' }, 'Notion est relu automatiquement toutes les 10 minutes : tâches, projets, planning de travail, vacances' + (regl.bilan?.source === 'notion' ? ' et bilans.' : '.')),
+        h('div', { class: 'ins-actions' }, actualiser),
+        resultat,
         env ? null : h('div', { class: 'ins-actions' },
           h('button', { type: 'button', class: 'secondaire', onclick: () => { changer = true; rendre(); } }, 'Changer le jeton'),
           h('button', {
