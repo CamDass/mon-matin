@@ -9,7 +9,7 @@ export const REGLAGES = {
   POSE: 100, // position d'attente pendant l'actualisation
   GLISSE: 8, // px de mouvement avant de juger la direction
   ANNULER: 40, // remontée du doigt qui annule une validation
-  CHARGE: 650, // maintien (ms) : les rayons servent de jauge
+  CHARGE: 450, // maintien (ms) : les rayons servent de jauge
   RETRAIT: 170,
   ATTENTE_MIN: 900,
   ATTENTE_MAX: 8000, // sans réponse au-delà : « Hors ligne »
