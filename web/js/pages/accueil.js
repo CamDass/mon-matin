@@ -299,6 +299,7 @@ export async function afficher(ctx) {
         h('span', { class: `acc-dot k-${TYPE_CLASSE[s.type] || 'trajet'}`, 'aria-hidden': 'true' }),
         h('strong', { class: 'acc-state' }, s.libelle || TYPES[s.type] || s.type),
         plageTxt ? h('span', { class: 'acc-time tnum' }, plageTxt) : null),
+      s.lieu ? h('p', { class: 'acc-next' }, s.lieu) : null,
       frise(),
       suivant ? h('p', { class: 'acc-next' }, 'Ensuite : ', suivant, '.') : null,
     );

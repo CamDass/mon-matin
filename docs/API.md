@@ -35,16 +35,21 @@ Validation  { id, type: "date"|"rappel"|"question", titre, detail: string|null, 
               non_notifie: bool, source: { type: "gmail"|"agents"|"appli", ref?: string, expediteur?: string }|null,
               bilan_date: date|null, cree_le: ISO }
 Note        { id, texte, cree_le: ISO, lue_le: ISO|null }   // note laissée à l'assistant depuis l'Accueil, lue au bilan suivant
-JourPlanning { date, libelle: "jeudi 27 novembre", vacances: bool, cours: Plage[], travail_statut: "connu"|"repos"|"inconnu",
+JourPlanning { date, libelle: "jeudi 27 novembre", vacances: bool, cours: Plage[], cours_source: "google"|"ics"|"fixe",
+               travail_statut: "connu"|"repos"|"inconnu", travail_source: "google"|"ics"|"notion"|null,
                travail: Plage[], evenements: Evenement[], creneaux_libres: Plage[], charge: "vide"|"chargee"|"tres_pleine"|"inconnue" }
+// Plage { debut, fin, libelle?, lieu? } : pour un cours, libelle = matière, lieu = salle
 ```
 
 Le **bilan** est l'objet produit par l'agent de synthèse : format `agents/schemas/bilan.schema.json` (champs utilisés par l'appli : `date`, `genere_le`, `meteo`, `planning`, `taches`, `projets`, `rappels`, `mails`, `mot_du_jour`, `podcast { texte, mots, audio_url? }`, `bilan_rapide { markdown, sources }`, `actualites?`, `erreurs`). Le serveur ajoute `lu_le` (ISO|null).
 
 ### Règles de planning (calcul serveur)
 
-- Cours fixes (configurables, `parametres.cours`) : lundi, mardi, jeudi, vendredi 14:00-18:00 ; mercredi 09:00-18:00 ; rien le week-end ; rien pendant une plage de vacances.
-- Travail : saisi (plages par date, jours de repos). Date > `travail_a_jour_jusqu_au` → `travail_statut: "inconnu"`. Jour marqué repos → `"repos"`. Jamais d'horaire supposé.
+- **Chaîne de sources**, de la plus fiable à la moins fiable. Une source en couvre les jours d'aujourd'hui à son dernier événement (un jour sans événement y est un jour sans cours ou sans travail) ; au-delà, on passe à la suivante.
+  - Cours : 1. agenda Google « cours » (`cours_source: "google"`) ; 2. flux iCal de type « cours » (`"ics"`) ; 3. horaires fixes (`"fixe"`).
+  - Travail : 1. agenda Google « travail » ; 2. flux iCal de type « travail » ; 3. page Notion « Emploi du temps » ou `PUT /api/planning/travail` (`"notion"`) ; 4. `travail_statut: "inconnu"` (`travail_source: null`).
+- Cours fixes (configurables, `parametres.cours`) : lundi, mardi, jeudi, vendredi 14:00-18:00 ; mercredi 09:00-18:00 ; rien le week-end ; rien pendant une plage de vacances (les vacances ne changent rien aux cours d'un agenda ou d'un flux).
+- Travail saisi : plages par date, jours de repos. Date > `travail_a_jour_jusqu_au` → `travail_statut: "inconnu"`. Jour marqué repos → `"repos"`. Jamais d'horaire supposé.
 - Créneaux libres : journée utile 07:00-22:00, moins cours, travail, événements (non toute la journée), moins 30 min de trajet avant et après chaque cours ou travail ; garder ≥ 15 min.
 - Charge : `vide` (ni cours ni travail), `chargee`, `tres_pleine` (cours ET travail sans bloc libre de 2 h, ou fin après 20:00), `inconnue` si travail inconnu.
 
@@ -60,7 +65,7 @@ Le **bilan** est l'objet produit par l'agent de synthèse : format `agents/schem
   "maintenant": "2026-11-27T10:05:00+01:00",
   "salutation": "Bonjour",
   "date_libelle": "vendredi 27 novembre",
-  "statut_actuel": { "type": "travail", "libelle": "Au travail", "depuis": "09:30", "jusqu_a": "12:30",
+  "statut_actuel": { "type": "travail", "libelle": "Au travail", "lieu": null, "depuis": "09:30", "jusqu_a": "12:30",
                      "suite": "Libre de 13 h à 13 h 30, puis cours à 14 h" },
   "bilan": { "date": "2026-11-27", "disponible": true, "lu": false, "lu_le": null,
              "accroche": "4 à 9 °C, averses le matin. 3 éléments à valider.", "mots": 920 },
@@ -111,7 +116,7 @@ Le **bilan** est l'objet produit par l'agent de synthèse : format `agents/schem
 - `PUT /api/planning/travail` `{ "plages": [ { "date", "debut", "fin", "libelle"? } ], "repos": [date], "inconnus": [date], "a_jour_jusqu_au": date }` → remplace travail, repos et jours inconnus sur les dates fournies → `{ "ok": true }`. Avec Notion configuré, la page « Emploi du temps » fait la même chose toutes les 10 min.
 - `GET /api/vacances` → `[ { id, debut, fin, libelle } ]` ; `POST /api/vacances` `{ debut, fin, libelle? }` ; `DELETE /api/vacances/:id`.
 - `POST /api/evenements` `{ titre, date, debut?, fin?, lieu?, toute_journee? }` → `Evenement` (201). Sans Google : source `manuel`. Avec Google configuré (agenda principal) : écrit dans Google puis en local (source `google`) ; si Google est en panne passagère (réseau, 5xx, quota) l'événement est gardé en local, envoyé à la synchro suivante, et la réponse porte `pas_encore_dans_google: true` ; sinon (droit manquant, agenda introuvable…) 502 avec un message clair et rien n'est créé. `DELETE /api/evenements/:id` : événements `manuel` ou de l'agenda principal Google (supprimés chez Google d'abord ; 404/410 = déjà supprimé ; échec chez Google = 502, rien ne change) ; 400 pour un flux ICS, un événement sur plusieurs jours ou une plage Travail / Cours.
-- `POST /api/agenda/rafraichir` → relit les flux iCal de `MONMATIN_ICS_URLS` (toutes les 15 min) **et**, si Google est configuré, Google Agenda (toutes les 5 min) → `{ "ok": true, "evenements": n, "erreurs": [] }`. Sans URL ni Google : `{ ok: true, evenements: 0, erreurs: ["aucun flux iCal configuré"] }`.
+- `POST /api/agenda/rafraichir` → relit les flux iCal (ceux de `MONMATIN_ICS_URLS` et ceux enregistrés dans l'appli, toutes les 15 min) **et**, si Google est configuré, Google Agenda (toutes les 5 min) → `{ "ok": true, "evenements": n, "erreurs": [] }`. Sans URL ni Google : `{ ok: true, evenements: 0, erreurs: ["aucun flux iCal configuré"] }`.
 - Un événement d'un flux ICS déjà présent dans Google (même UID iCal, même jour) n'est servi qu'une fois (Google gagne ; la ligne ICS n'est pas supprimée). Les événements horaires des agendas Google **Travail** et **Cours** ne sont pas des `Evenement` : ce sont des plages `travail` / `cours` du jour (`libelle` = titre, `lieu` si présent). De aujourd'hui jusqu'au dernier événement horaire de l'agenda Cours, elles remplacent les cours fixes (jour sans événement = pas de cours ; les vacances ne retirent que les cours fixes) ; jusqu'au dernier événement de l'agenda Travail, elles remplacent les plages Notion / manuelles (jour sans événement = repos) et `a_jour_jusqu_au` est au moins cette date (plus de capture réclamée). Au-delà, comportement d'avant.
 
 ### Validations
@@ -173,6 +178,15 @@ Réglage `bilan.source` : `appli` (défaut, l'appli rédige son bilan avec les a
 - Lecture (`GET /api/bilans/…`, `/api/bilans/dernier`) d'un bilan `source: "notion"` : calculée à chaque lecture, rien n'est réimporté et le texte stocké reste brut. `podcast.texte` est le texte sans balises `§` (ce que lisent la voix, l'accueil et `/api/agents/contexte`), `podcast.mots` est recalculé, `accroche` devient la 1re (ou les 2 premières) phrase(s) de la météo du texte (110 caractères max) quand il y en a une, et deux champs s'ajoutent : `rubriques: [ { id, titre, blocs: [ { titre|null, paragraphes: [string] } ], puces? } ]` (ordre : météo, ma journée, objectifs, monde, france, informatique, courrier, autres, mot du jour, pensée ; `puces: true` quand il n'y a pas de texte et que la rubrique vient des sujets) et `venir: [ { quand, texte } ]` (année en cours omise). Les paragraphes ne sont jamais réécrits. Voir « Format de la page Notion des bilans » dans `docs/ARCHITECTURE.md`.
 - Règles d'écriture : contenu identique (empreinte, hors `genere_le`) → rien n'est touché ; `lu_le` est toujours gardé ; un bilan `demo` est remplacé ; une entrée AVEC texte remplace un bilan de l'appli ; une entrée SANS texte n'écrase jamais un bilan qui a un texte (l'automatisation retire le texte le lendemain : celui de la veille reste) mais comble une date absente ; date future ignorée ; erreur Notion = rien de supprimé. Après le premier import réussi, les bilans `demo` restants sont supprimés (base + `bilans/AAAA-MM-JJ.json`).
 - `GET /api/accueil` : `bilan` porte en plus `avec_texte` (le bilan a un texte de podcast : sinon pas de bouton « Écouter ») et `source` (`"notion"`|null).
+
+### Calendriers iCal (cours, travail, événements)
+Un flux iCal a un **type** : `cours` (plages du planning ; matière et salle), `travail` (plages du planning) ou `evenement` (agenda). Réglage SQLite `ics` : `[ { id, nom, url, genre } ]` ; les adresses de `MONMATIN_ICS_URLS` s'y ajoutent en type `evenement` (`source: "env"`, non retirables d'ici). **L'adresse est secrète** (elle porte l'identifiant) : jamais renvoyée, seulement son hôte ; masquée dans les journaux.
+- `GET /api/reglages/ics` → `{ "flux": [ { id, nom, genre, hote, source: "appli"|"env", derniere: { le, ok, nombre, erreur }|null } ] }`.
+- `POST /api/reglages/ics` `{ "url", "genre": "cours"|"travail"|"evenement" (défaut « evenement »), "nom"? }` → 201 état + `ajoute: { id, nombre }`. `webcal://` accepté ; 10 flux au plus ; 400 si l'adresse est invalide, déjà ajoutée, ou ne répond pas (le flux est lu tout de suite et **n'est pas gardé** en cas d'échec).
+- `DELETE /api/reglages/ics/:id` → état ; retire les événements du flux (400 pour un flux du serveur, 404 inconnu).
+- `POST /api/reglages/ics/actualiser` → relit tous les flux maintenant → état.
+- Cours HyperPlanning (écoles) : le titre est la **matière** et le lieu la **salle**, lus dans `DESCRIPTION` (`Matière : …`, `Salle : …`, `Mémo : …`) ; « Matière à préciser » devient le mémo ; sans salle, un cours « e-learning » ou « distanciel » a pour lieu « En ligne » ; plus de deux salles : « Salle 1, Salle 2 +3 ». Un flux d'un autre format garde son `SUMMARY` et son `LOCATION`. Heures UTC converties en heure de Paris.
+- Fenêtre -7 / +120 jours. Un flux en erreur garde ses événements précédents.
 
 ### Google Agenda (compte de service)
 Aucun OAuth navigateur : une clé JSON de compte de service, et l'utilisateur partage ses agendas avec l'adresse `client_email` (droit « Apporter des modifications aux événements »). Réglage SQLite `google` : `{ client_email, private_key, agendas: { principal, travail, cours } }`. La clé privée n'est **jamais** renvoyée.

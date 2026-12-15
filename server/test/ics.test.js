@@ -120,7 +120,7 @@ test('rafraîchissement : erreurs non bloquantes, remplacement des événements 
     r = await rafraichirAgenda(db, urls, { fetch: fauxFetch, maintenant: new Date('2026-11-20T08:00:00+01:00') });
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM evenements WHERE source = 'ics'").get().n, n1);
     // Sans flux configuré
-    assert.deepEqual(await rafraichirAgenda(db, lireConfig({}).icsUrls), { ok: true, evenements: 0, erreurs: ['aucun flux iCal configuré'] });
+    assert.deepEqual(await rafraichirAgenda(db, lireConfig({}).icsUrls), { ok: true, evenements: 0, erreurs: ['aucun flux iCal configuré'], parFlux: [] });
   } finally {
     db.close();
     fs.rmSync(dossier, { recursive: true, force: true });

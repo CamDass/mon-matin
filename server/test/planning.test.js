@@ -126,11 +126,11 @@ test('statut_actuel à plusieurs heures : nuit, trajet, travail, libre, cours, �
   assert.equal(a.salutation, 'Bonjour');
 
   a = await accueil('09:10');
-  assert.deepEqual(a.statut_actuel, { type: 'trajet', libelle: 'En trajet', depuis: '09:00', jusqu_a: '09:30', suite: 'Travail à 9 h 30' });
+  assert.deepEqual(a.statut_actuel, { type: 'trajet', libelle: 'En trajet', lieu: null, depuis: '09:00', jusqu_a: '09:30', suite: 'Travail à 9 h 30' });
 
   a = await accueil('10:05');
   assert.deepEqual(a.statut_actuel, {
-    type: 'travail', libelle: 'Au travail', depuis: '09:30', jusqu_a: '12:30', suite: 'Libre de 13 h à 13 h 30, puis cours à 14 h',
+    type: 'travail', libelle: 'Au travail', lieu: null, depuis: '09:30', jusqu_a: '12:30', suite: 'Libre de 13 h à 13 h 30, puis cours à 14 h',
   });
   assert.equal(a.maintenant, '2026-11-27T10:05:00+01:00');
   assert.equal(a.date_libelle, 'vendredi 27 novembre');
@@ -145,7 +145,7 @@ test('statut_actuel à plusieurs heures : nuit, trajet, travail, libre, cours, �
   assert.deepEqual(Object.keys(a.apres_demain).sort(), Object.keys(a.aujourdhui).sort());
 
   a = await accueil('13:10');
-  assert.deepEqual(a.statut_actuel, { type: 'libre', libelle: 'Libre', depuis: '13:00', jusqu_a: '13:30', suite: 'Cours à 14 h' });
+  assert.deepEqual(a.statut_actuel, { type: 'libre', libelle: 'Libre', lieu: null, depuis: '13:00', jusqu_a: '13:30', suite: 'Cours à 14 h' });
 
   a = await accueil('15:00');
   assert.equal(a.statut_actuel.type, 'cours');

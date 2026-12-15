@@ -26,8 +26,8 @@ const section = (nomIcone, titre, ...contenu) => h('details', { class: 'carte in
     h('span', { class: 'fleche', 'aria-hidden': 'true' })), ...contenu);
 
 export async function afficher(ctx) {
-  const [inst, regl0, google0] = await Promise.all([
-    api.get('/installation'), api.get('/reglages'), api.get('/reglages/google').catch(() => null),
+  const [inst, regl0, google0, ics0] = await Promise.all([
+    api.get('/installation'), api.get('/reglages'), api.get('/reglages/google').catch(() => null), api.get('/reglages/ics').catch(() => null),
   ]);
   if (!ctx.actif()) return null;
   let regl = regl0;
@@ -701,6 +701,102 @@ export async function afficher(ctx) {
       zone, msg.el);
   }
 
+  // ------------------------------------------------ Calendriers iCal (cours, travail, événements)
+  function sectionCalendriers() {
+    let etat = ics0 || { flux: [] };
+    const zone = h('div');
+    const msg = messages();
+    const TYPES = { cours: 'Cours', travail: 'Travail', evenement: 'Événements' };
+    const heureLue = (iso) => {
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? '' : `${quand(isoDate(d))} à ${heureDe(iso)}`;
+    };
+
+    function ligne(f) {
+      const d = f.derniere;
+      const suivi = !d ? 'pas encore lu'
+        : d.ok ? `${d.nombre} événement${d.nombre > 1 ? 's' : ''}, lu ${heureLue(d.le)}`
+          : `erreur ${heureLue(d.le)} : ${d.erreur}`;
+      const retirer = f.source === 'env'
+        ? h('span', { class: 'meta' }, 'réglé sur le serveur')
+        : h('button', {
+          type: 'button', class: 'secondaire petit', 'aria-label': `Retirer le calendrier ${f.nom}`,
+          onclick: async (ev) => {
+            if (!(await confirmer(`Retirer « ${f.nom} » ? Ses événements disparaissent de l’appli ; le calendrier lui-même n’est pas touché.`, { titre: 'Retirer le calendrier', ok: 'Retirer' }))) return;
+            await occupe(ev.currentTarget, async () => {
+              msg.vider();
+              try {
+                etat = await api.del(`/reglages/ics/${f.id}`);
+                rendre();
+                toast('Calendrier retiré.');
+              } catch (e) {
+                msg.erreur(e.message);
+              }
+            });
+          },
+        }, 'Retirer');
+      return h('li', {},
+        h('span', { class: 'ins-page-titre' }, f.nom, ' ', h('span', { class: 'etiquette' }, TYPES[f.genre] || f.genre)),
+        retirer,
+        h('span', { class: d && !d.ok ? 'ins-flux-suivi erreur' : 'ins-flux-suivi meta' }, [f.hote, suivi].filter(Boolean).join(' · ')));
+    }
+
+    function formulaire() {
+      const nom = champTexte({ libelle: 'Nom', placeholder: 'Mes cours', maxlength: 60, facultatif: true });
+      const url = champTexte({
+        libelle: 'Adresse du calendrier', type: 'url', placeholder: 'https://… ou webcal://…', inputmode: 'url',
+        aide: h('p', {}, 'HyperPlanning (école) : Emploi du temps, bouton « iCal », puis « Copier l’adresse ». Google Agenda : paramètres de l’agenda, « Adresse secrète au format iCal ». Cette adresse contient ton identifiant : ne la partage pas. Elle reste sur ton serveur et n’est jamais réaffichée.'),
+      });
+      const genre = h('select', { id: 'ics-genre' },
+        h('option', { value: 'cours' }, 'Mes cours (matière et salle)'),
+        h('option', { value: 'travail' }, 'Mon planning de travail'),
+        h('option', { value: 'evenement' }, 'Des événements'));
+      const ajouter = h('button', {
+        type: 'button',
+        onclick: () => occupe(ajouter, async () => {
+          msg.vider();
+          try {
+            const r = await api.post('/reglages/ics', { nom: nom.input.value.trim() || undefined, url: url.input.value.trim(), genre: genre.value });
+            etat = r;
+            rendre();
+            toast(`Calendrier ajouté : ${r.ajoute.nombre} événement${r.ajoute.nombre > 1 ? 's' : ''} lu${r.ajoute.nombre > 1 ? 's' : ''}.`);
+          } catch (e) {
+            msg.erreur(e.message);
+          }
+        }),
+      }, 'Ajouter');
+      return [
+        url.racine, nom.racine,
+        h('div', { class: 'ins-champ' }, h('label', { for: 'ics-genre' }, 'Ce calendrier contient'), genre),
+        h('div', { class: 'ins-actions' }, ajouter)];
+    }
+
+    function rendre() {
+      const actualiser = h('button', {
+        type: 'button', class: 'secondaire', disabled: !etat.flux.length,
+        onclick: () => occupe(actualiser, async () => {
+          msg.vider();
+          try {
+            etat = await api.post('/reglages/ics/actualiser', {});
+            rendre();
+            toast('Calendriers relus.');
+          } catch (e) {
+            msg.erreur(e.message);
+          }
+        }),
+      }, 'Relire maintenant');
+      remplir(zone,
+        etat.flux.length ? h('ul', { class: 'ins-pages' }, ...etat.flux.map(ligne)) : h('p', { class: 'meta' }, 'Aucun calendrier ajouté.'),
+        etat.flux.length ? h('div', { class: 'ins-actions' }, actualiser) : null,
+        h('h4', { class: 'ins-sous-titre' }, 'Ajouter un calendrier'),
+        ...formulaire());
+    }
+    rendre();
+    return section('journee', 'Calendriers iCal',
+      h('p', { class: 'meta' }, 'Branche l’emploi du temps de ton école ou de ton travail s’il propose une adresse iCal. Les cours y sont lus avec leur matière et leur salle. Ordre de confiance — cours : Google Agenda, puis ces calendriers, puis tes horaires habituels ; travail : Google Agenda, puis ces calendriers, puis la page Notion « Emploi du temps ». Relus toutes les 15 minutes.'),
+      zone, msg.el);
+  }
+
   // ------------------------------------------------ Mise à jour
   function sectionMaj() {
     const MAX_ATTENTE_MS = 3 * 60 * 1000;
@@ -797,7 +893,7 @@ export async function afficher(ctx) {
   groupeAppli = h('div', { class: 'ins-groupe' }, sectionAssistant(), sectionAssistantNotes(), sectionAPropos(), sectionMeteo(), sectionTgtg());
   groupeAppli.hidden = regl.bilan?.source === 'notion';
   remplir(ctx.racine, h('div', { class: 'ins-reglages' },
-    sectionNotion(), sectionClaude(), sectionBilan(), sectionMeteoNotion(), sectionNotifications(section), sectionVoix(), sectionMusique(), groupeAppli, sectionGoogle(), sectionMaj()));
+    sectionNotion(), sectionClaude(), sectionBilan(), sectionMeteoNotion(), sectionNotifications(section), sectionVoix(), sectionMusique(), groupeAppli, sectionGoogle(), sectionCalendriers(), sectionMaj()));
   ctx.titre('Réglages');
 
   return {

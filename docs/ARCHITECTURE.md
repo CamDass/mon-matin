@@ -12,7 +12,8 @@ Conteneur LXC « mon-matin » (Debian, Proxmox)
                          └─ SQLite     /var/lib/mon-matin/mon-matin.db (NVMe)
                                        archives, audio, sauvegardes → HDD 4 To (lien)
    Google Agenda ◄──(API, compte de service, 5 min)──► événements, plages Travail / Cours (lecture et écriture)
-   Flux iCal secrets (15 min) ──► événements (lecture, facultatif)
+   Flux iCal secrets (15 min, saisis dans Réglages, typés cours / travail / événements) ──► plages Cours / Travail (matière + salle) ou événements (lecture)
+   Priorité du planning : cours = Google > iCal > horaires fixes ; travail = Google > iCal > Notion > inconnu
    Notion ◄──(API, 10 min)──► tâches et projets (page Objectifs, dans les deux sens : tout ce qui est créé dans l'appli y est écrit)
                               travail, repos, vacances (page Emploi du temps, lecture)
    mon-matin-bilan.timer (4 h 30) → matin/lancer.sh

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ecrireParametre, lireParametre } from './db.js';
 import { RACINE } from './config.js';
 import { idPage } from './notion.js';
+import { GENRES_FLUX } from './agenda.js';
 
 export const BILAN_DEFAUT = { actif: true, heure: '05:00', modele: 'sonnet' };
 export const NOM_DEFAUT = 'Assistant';
@@ -120,6 +121,23 @@ export function creerReglages(db, config) {
     },
     oublierGoogle() {
       ecrireParametre(db, 'google', null);
+    },
+
+    /** Flux iCal enregistrés dans l'appli : [{ id, nom, url, genre }]. L'adresse est secrète : elle ne quitte jamais le serveur. */
+    icsEnregistres() {
+      const l = lireParametre(db, 'ics', []);
+      if (!Array.isArray(l)) return [];
+      return l
+        .filter((f) => f && typeof f.id === 'string' && typeof f.url === 'string' && f.url)
+        .map((f) => ({ id: f.id, nom: typeof f.nom === 'string' && f.nom ? f.nom : 'Calendrier', url: f.url, genre: GENRES_FLUX.includes(f.genre) ? f.genre : 'evenement' }));
+    },
+    ecrireIcs(liste) {
+      ecrireParametre(db, 'ics', liste);
+    },
+    /** Tous les flux à lire : ceux du serveur (MONMATIN_ICS_URLS, type « événements ») puis ceux de l'appli. */
+    icsFlux() {
+      const serveur = (config.icsUrls ?? []).map((url, i) => ({ id: `env_${i + 1}`, nom: `Flux du serveur ${i + 1}`, url, genre: 'evenement', source: 'env' }));
+      return [...serveur, ...api.icsEnregistres().map((f) => ({ ...f, source: 'appli' }))];
     },
 
     /** { methode: 'compte'|'jeton'|'cle'|null, jeton?, cle?, source } */
@@ -279,7 +297,8 @@ export function creerReglages(db, config) {
     secrets() {
       const n = api.notion();
       const c = api.claude();
-      return [api.jetonAgents(), n.jeton, c.jeton, c.cle, api.google()?.private_key, config.azure?.cle, config.openWeather?.cle].filter((s) => s && s.length >= 8);
+      return [api.jetonAgents(), n.jeton, c.jeton, c.cle, api.google()?.private_key, config.azure?.cle, config.openWeather?.cle,
+        ...api.icsFlux().map((f) => f.url)].filter((s) => s && s.length >= 8);
     },
   };
   api.jetonAgents(); // génère le jeton dès l'ouverture si besoin

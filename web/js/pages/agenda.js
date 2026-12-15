@@ -20,6 +20,8 @@ function occupations(jour) {
 function mentions(jour) {
   return [
     jour.vacances ? h('span', { class: 'etiquette ok' }, 'Vacances') : null,
+    // Cours tirés des horaires habituels (aucun agenda ni calendrier iCal ne les confirme).
+    jour.cours_source === 'fixe' && (jour.cours || []).length ? h('span', { class: 'etiquette neutre', title: 'Horaires habituels : aucun agenda ni calendrier ne confirme ces cours' }, 'Cours habituels') : null,
     jour.travail_statut === 'repos' ? h('span', { class: 'etiquette neutre' }, 'Repos') : null,
     jour.travail_statut === 'inconnu' ? h('span', { class: 'etiquette p-important' }, 'Travail inconnu') : null,
   ].filter(Boolean);

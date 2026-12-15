@@ -20,6 +20,7 @@ import * as validations from './routes/validations.js';
 import * as notes from './routes/notes.js';
 import * as installation from './routes/installation.js';
 import * as reglagesRoutes from './routes/reglages.js';
+import * as fluxIcs from './routes/flux-ics.js';
 import * as majRoutes from './routes/maj.js';
 import * as notificationsRoutes from './routes/notifications.js';
 import { creerNotifications } from './notifications.js';
@@ -87,7 +88,7 @@ export function creerApp(config) {
   fs.mkdirSync(path.join(config.dossierDonnees, 'bilans'), { recursive: true });
 
   const routeur = new Routeur();
-  for (const m of [accueil, bilans, projets, planning, validations, notes, installation, reglagesRoutes, majRoutes, notificationsRoutes]) m.enregistrer(routeur);
+  for (const m of [accueil, bilans, projets, planning, validations, notes, installation, reglagesRoutes, fluxIcs, majRoutes, notificationsRoutes]) m.enregistrer(routeur);
 
   const reglages = creerReglages(db, config);
   const etat = {
@@ -142,18 +143,31 @@ export function creerApp(config) {
       etat.minuterieGoogle = setInterval(() => app.synchroniserGoogle().catch(() => {}), INTERVALLE_GOOGLE_MS);
       etat.minuterieGoogle.unref();
     },
-    /** Relit les flux iCal (une seule lecture à la fois). */
+    /** Relit les flux iCal du serveur (MONMATIN_ICS_URLS) et ceux de l'appli (une seule lecture à la fois). */
     async rafraichirAgenda() {
       if (etat.enCours) return etat.enCours;
-      etat.enCours = rafraichirAgenda(db, config.icsUrls)
+      const flux = reglages.icsFlux();
+      etat.enCours = rafraichirAgenda(db, flux, config.fetch ? { fetch: config.fetch } : {})
         .then((r) => {
           etat.derniersErreursIcs = r.erreurs;
           etat.dernierRafraichissement = new Date();
-          if (config.icsUrls.length && r.erreurs.length && config.journal) console.error(`agenda : ${r.erreurs.join(' ; ')}`);
+          // Résultat par flux, retrouvé par identifiant (Réglages).
+          etat.ics = { le: iso(), flux: Object.fromEntries(r.parFlux.map((p) => [p.id, p])) };
+          if (flux.length && r.erreurs.length && config.journal) console.error(`agenda : ${r.erreurs.join(' ; ')}`);
           return r;
         })
         .finally(() => { etat.enCours = null; });
       return etat.enCours;
+    },
+    /** (Re)démarre la lecture des flux iCal toutes les 15 min ; elle ne fait rien tant qu'aucun flux n'est configuré. */
+    relancerIcs() {
+      if (etat.minuterie) clearInterval(etat.minuterie);
+      etat.minuterie = null;
+      if (!serveur.listening || !config.rafraichissementIcs) return;
+      const lire = () => { if (reglages.icsFlux().length) app.rafraichirAgenda().catch(() => {}); };
+      lire();
+      etat.minuterie = setInterval(lire, INTERVALLE_ICS_MS);
+      etat.minuterie.unref();
     },
     /** Synchro Notion complète (une seule à la fois), avec la configuration Notion effective du moment. */
     async synchroniserNotion() {
@@ -322,11 +336,7 @@ export function creerApp(config) {
     serveur.once('error', reject);
     serveur.listen(port, hote, () => {
       serveur.off('error', reject);
-      if (config.icsUrls.length && config.rafraichissementIcs) {
-        app.rafraichirAgenda().catch(() => {});
-        etat.minuterie = setInterval(() => app.rafraichirAgenda().catch(() => {}), INTERVALLE_ICS_MS);
-        etat.minuterie.unref();
-      }
+      app.relancerIcs();
       app.relancerNotion();
       app.relancerGoogle();
       app.bilanNotion.demarrer(); // d'abord : lance la détection de la source, que le planificateur attend

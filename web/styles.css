@@ -684,6 +684,9 @@ body.plein-ecran .toasts { bottom: calc(env(safe-area-inset-bottom) + 10px); }
 .ins-pages li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; min-height: 44px; border-top: 1px solid var(--ligne); flex-wrap: wrap; }
 .ins-pages a { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; min-height: 44px; }
 .ins-page-titre { font-weight: 600; }
+.ins-flux-suivi { flex-basis: 100%; margin: 0; font-size: .9rem; overflow-wrap: anywhere; }
+.ins-flux-suivi.erreur { color: var(--critique); }
+.ins-sous-titre { margin: 18px 0 8px; }
 .ins-choix { border: 1px solid var(--ligne); border-radius: 12px; padding: 12px; margin: 12px 0 0; min-width: 0; }
 .ins-choix legend { font-weight: 700; padding: 0 6px; font-family: var(--police-titre); }
 .ins-radio { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 2px; cursor: pointer; border-top: 1px solid var(--ligne); }

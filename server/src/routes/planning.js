@@ -93,11 +93,13 @@ export function enregistrer(r) {
 
   // Relit les flux iCal et, si Google est configuré, Google Agenda.
   r.post('/api/agenda/rafraichir', async ({ app }) => {
-    const ics = await app.rafraichirAgenda();
+    const { ok, evenements, erreurs: erreursIcs } = await app.rafraichirAgenda();
+    const ics = { ok, evenements, erreurs: erreursIcs };
     if (!app.googleConfigure()) return ics;
     const g = await app.synchroniserGoogle();
     if (!g) return ics;
-    const erreurs = [...(app.config.icsUrls.length ? ics.erreurs : []), ...g.erreurs];
-    return { ok: true, evenements: (app.config.icsUrls.length ? ics.evenements : 0) + g.nombre, erreurs };
+    const aIcs = app.reglages.icsFlux().length > 0;
+    const erreurs = [...(aIcs ? ics.erreurs : []), ...g.erreurs];
+    return { ok: true, evenements: (aIcs ? ics.evenements : 0) + g.nombre, erreurs };
   });
 }

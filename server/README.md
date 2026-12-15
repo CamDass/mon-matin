@@ -27,7 +27,7 @@ Modèle commenté : [`deploy/env.example`](../deploy/env.example).
 | `MONMATIN_DATA` | `./data` (racine du projet) | Dossier des données : `mon-matin.db` (WAL), `bilans/AAAA-MM-JJ.json`, `audio/`. En prod : `/var/lib/mon-matin` ou le HDD. Un chemin relatif est résolu depuis la racine du projet. |
 | `MONMATIN_LOGINS` | vide | Logins Tailscale autorisés (virgules). Vide = pas de contrôle. Défini = toute requête doit porter `Tailscale-User-Login` avec une valeur de la liste, sinon 403. |
 | `MONMATIN_JETON_AGENTS` | vide | Jeton `Authorization: Bearer …` des routes agents 🔑. Vide = ces routes répondent 503. |
-| `MONMATIN_ICS_URLS` | vide | Flux iCal (virgules ou espaces), relus au démarrage puis toutes les 15 min. `webcal://` est accepté. |
+| `MONMATIN_ICS_URLS` | vide | Flux iCal d'événements (virgules ou espaces), relus au démarrage puis toutes les 15 min. `webcal://` est accepté. Pour des cours ou un planning de travail, ajouter plutôt le flux dans Réglages → « Calendriers iCal » (il a un type). |
 
 ## Organisation
 
@@ -43,7 +43,8 @@ server/
     dates.js        Europe/Paris, libellés (« vendredi 27 novembre », « dans 3 h 55 »)
     planning.js     cours, travail, créneaux libres, charge, statut actuel, prochains éléments
     ics.js          parseur iCal minimal (VEVENT, TZID/Z/date seule, RRULE hebdomadaire)
-    agenda.js       rafraîchissement des flux iCal
+    ics-cours.js    flux iCal « cours » : matière et salle (HyperPlanning)
+    agenda.js       rafraîchissement des flux iCal typés (cours, travail, événements)
     bilans.js       stockage, archive fichier, validations tirées des rappels
     modeles.js      lecture / mise en forme des objets du contrat
     statique.js     fichiers statiques (web/ et /audio/), types MIME, Range

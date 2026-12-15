@@ -97,6 +97,7 @@ export function analyserIcs(texte) {
       case 'UID': courant.uid = p.valeur.trim(); break;
       case 'SUMMARY': courant.titre = desechapper(p.valeur); break;
       case 'LOCATION': courant.lieu = desechapper(p.valeur) || null; break;
+      case 'DESCRIPTION': courant.description = desechapper(p.valeur) || null; break;
       case 'STATUS': courant.statut = p.valeur.trim().toUpperCase(); break;
       case 'DTSTART': courant.debut = lireDate(p); break;
       case 'DTEND': courant.fin = lireDate(p); break;
@@ -153,7 +154,7 @@ function occurrences(ev, depuis, jusqua) {
 
 /**
  * Événements quotidiens tirés d'un texte iCal, entre deux dates (AAAA-MM-JJ) incluses.
- * → [{ uid, titre, date, debut, fin, toute_journee, lieu }]
+ * → [{ uid, titre, date, debut, fin, toute_journee, lieu, description }]
  */
 export function evenementsDepuisIcs(texte, { de, a }) {
   const bruts = analyserIcs(texte);
@@ -185,7 +186,7 @@ export function evenementsDepuisIcs(texte, { de, a }) {
         for (let i = 0; i < Math.min(nbJours, 31); i++) {
           const date = ajouterJours(premier, i);
           if (date < de || date > a) continue;
-          res.push({ uid: ev.uid ?? null, titre, date, debut: null, fin: null, toute_journee: true, lieu: ev.lieu ?? null });
+          res.push({ uid: ev.uid ?? null, titre, date, debut: null, fin: null, toute_journee: true, lieu: ev.lieu ?? null, description: ev.description ?? null });
         }
         continue;
       }
@@ -198,7 +199,7 @@ export function evenementsDepuisIcs(texte, { de, a }) {
         if (date < de || date > a) continue;
         const h1 = i === 0 ? heureLocale(debut) : '00:00';
         const h2 = !fin ? null : i === nbJours ? (dateLocale(fin) === date ? heureLocale(fin) : '23:59') : '23:59';
-        res.push({ uid: ev.uid ?? null, titre, date, debut: h1, fin: h2, toute_journee: false, lieu: ev.lieu ?? null });
+        res.push({ uid: ev.uid ?? null, titre, date, debut: h1, fin: h2, toute_journee: false, lieu: ev.lieu ?? null, description: ev.description ?? null });
       }
     }
   }

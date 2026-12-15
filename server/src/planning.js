@@ -121,6 +121,21 @@ export function ajouterVacances(db, { debut, fin, libelle }) {
   return { id, debut, fin, libelle };
 }
 
+/** Sources de plages du planning, de la plus fiable à la moins fiable : Google Agenda, puis un flux iCal. */
+export const SOURCES_AGENDA = ['google', 'ics'];
+
+/** Dernier jour couvert par une source (même hors de la fenêtre demandée) ; seulement s'il n'est pas dans le passé. */
+function horizon(db, source, genre, aujourdhui) {
+  const d = db.prepare("SELECT MAX(date) AS d FROM evenements WHERE source = ? AND genre = ? AND toute_journee = 0 AND debut IS NOT NULL").get(source, genre).d;
+  return d && d >= aujourdhui ? d : null;
+}
+
+/** Première source qui couvre `date` (d'aujourd'hui à son dernier événement) → { source, plages } ; null si aucune. */
+function plagesDeSources(sources, date, aujourdhui) {
+  const s = sources.find((x) => x.jusquAu && date >= aujourdhui && date <= x.jusquAu);
+  return s ? { source: s.nom, plages: (s.plages.get(date) ?? []).map((p) => ({ ...p })) } : null;
+}
+
 /** Charge en une fois tout ce qu'il faut pour calculer les jours [debut, fin]. */
 export function chargerContexte(db, debut, fin, aujourdhui = dateLocale()) {
   const plages = db.prepare('SELECT date, debut, fin, libelle FROM travail_plages WHERE date BETWEEN ? AND ? ORDER BY date, debut')
@@ -137,33 +152,30 @@ export function chargerContexte(db, debut, fin, aujourdhui = dateLocale()) {
   const evenements = new Map();
   const lignes = db.prepare(`SELECT * FROM evenements WHERE date BETWEEN ? AND ? AND ${SQL_SANS_DOUBLON_ICS}
     ORDER BY date, toute_journee DESC, debut, titre`).all(debut, fin);
-  const coursGoogle = new Map();
-  const travailGoogle = new Map();
+  // Plages du planning venues d'un agenda (Google, puis flux iCal), dans l'ordre de priorité des sources.
+  const sources = (genre) => SOURCES_AGENDA.map((nom) => ({ nom, plages: new Map(), jusquAu: horizon(db, nom, genre, aujourdhui) }));
+  const sourcesCours = sources('cours');
+  const sourcesTravail = sources('travail');
   for (const l of lignes) {
     if (l.genre !== 'evenement' && !l.toute_journee && l.debut) {
-      const cible = l.genre === 'cours' ? coursGoogle : travailGoogle;
-      if (!cible.has(l.date)) cible.set(l.date, []);
-      const plage = { debut: l.debut, fin: l.fin ?? enHeure(enMinutes(l.debut) + DUREE_EVENEMENT_DEFAUT), libelle: l.titre };
-      if (l.lieu) plage.lieu = l.lieu;
-      cible.get(l.date).push(plage);
-      continue;
+      const source = (l.genre === 'cours' ? sourcesCours : sourcesTravail).find((s) => s.nom === l.source);
+      if (source) {
+        if (!source.plages.has(l.date)) source.plages.set(l.date, []);
+        const plage = { debut: l.debut, fin: l.fin ?? enHeure(enMinutes(l.debut) + DUREE_EVENEMENT_DEFAUT), libelle: l.titre };
+        if (l.lieu) plage.lieu = l.lieu;
+        source.plages.get(l.date).push(plage);
+        continue;
+      }
     }
     if (!evenements.has(l.date)) evenements.set(l.date, []);
     evenements.get(l.date).push(evenementSortie(l));
   }
-  // Dernier jour couvert par chaque agenda (même hors de la fenêtre demandée) ; seulement s'il n'est pas dans le passé.
-  const horizon = (genre) => {
-    const d = db.prepare("SELECT MAX(date) AS d FROM evenements WHERE source = 'google' AND genre = ? AND toute_journee = 0 AND debut IS NOT NULL").get(genre).d;
-    return d && d >= aujourdhui ? d : null;
-  };
   const aJour = lireAJour(db);
-  const travailJusquAu = horizon('travail');
+  const travailJusquAu = sourcesTravail.reduce((max, s) => (s.jusquAu && (!max || s.jusquAu > max) ? s.jusquAu : max), null);
   return {
     aujourdhui,
-    coursGoogle,
-    travailGoogle,
-    coursJusquAu: horizon('cours'),
-    travailJusquAu,
+    sourcesCours,
+    sourcesTravail,
     aJourEffectif: travailJusquAu && (!aJour || travailJusquAu > aJour) ? travailJusquAu : aJour,
     cours: lireCours(db),
     aJour,
@@ -246,24 +258,32 @@ export function intervallesOccupes(cours, travail, evenements) {
 /** Calcule un JourPlanning. */
 export function calculerJour(ctx, date) {
   const vacances = ctx.vacances.some((v) => v.debut <= date && date <= v.fin);
-  // Agenda Google « cours » : de aujourd'hui à son dernier événement, il remplace les cours fixes (et les vacances n'y changent rien).
-  const coursDeGoogle = !!ctx.coursJusquAu && date >= ctx.aujourdhui && date <= ctx.coursJusquAu;
-  const cours = coursDeGoogle
-    ? (ctx.coursGoogle.get(date) ?? []).map((p) => ({ ...p }))
+  // Cours — 1. agenda Google « cours », 2. flux iCal « cours » (d'aujourd'hui à leur dernier événement, ils remplacent
+  // les horaires fixes et les vacances n'y changent rien), 3. horaires fixes (réglages), sans cours pendant les vacances.
+  const coursAgenda = plagesDeSources(ctx.sourcesCours, date, ctx.aujourdhui);
+  const cours = coursAgenda
+    ? coursAgenda.plages
     : vacances ? [] : (ctx.cours[JOURS[jourSemaine(date)]] ?? []).map((p) => ({ ...p }));
+  const coursSource = coursAgenda?.source ?? 'fixe';
 
+  // Travail — 1. agenda Google « travail », 2. flux iCal « travail », 3. page Notion « Emploi du temps », 4. inconnu.
   let travailStatut;
+  let travailSource = null;
   let travail = [];
-  if (ctx.travailJusquAu && date >= ctx.aujourdhui && date <= ctx.travailJusquAu) {
-    travail = (ctx.travailGoogle.get(date) ?? []).map((p) => ({ ...p }));
+  const travailAgenda = plagesDeSources(ctx.sourcesTravail, date, ctx.aujourdhui);
+  if (travailAgenda) {
+    travail = travailAgenda.plages;
     travailStatut = travail.length ? 'connu' : 'repos';
+    travailSource = travailAgenda.source;
   } else if (!ctx.aJour || date > ctx.aJour || ctx.inconnus?.has(date)) {
     travailStatut = 'inconnu';
   } else if (ctx.repos.has(date)) {
     travailStatut = 'repos';
+    travailSource = 'notion';
   } else {
     travail = (ctx.travail.get(date) ?? []).map((p) => ({ ...p }));
     travailStatut = travail.length ? 'connu' : 'repos';
+    travailSource = 'notion';
   }
   const evenements = ctx.evenements.get(date) ?? [];
 
@@ -283,7 +303,9 @@ export function calculerJour(ctx, date) {
     libelle: libelleDate(date),
     vacances,
     cours,
+    cours_source: coursSource,
     travail_statut: travailStatut,
+    travail_source: travailSource,
     travail,
     evenements,
     creneaux_libres: creneaux,
@@ -328,7 +350,7 @@ const LIBELLES = { cours: 'En cours', travail: 'Au travail', trajet: 'En trajet'
 
 /**
  * Statut à l'instant `maintenant`. `jour` = JourPlanning d'aujourd'hui, `demain` = celui du lendemain.
- * → { type, libelle, depuis, jusqu_a, suite }
+ * → { type, libelle, lieu (salle du cours ou lieu du travail en cours, sinon null), depuis, jusqu_a, suite }
  */
 export function statutActuel(jour, demain, maintenant) {
   const t = minutesDuJour(maintenant);
@@ -364,7 +386,7 @@ export function statutActuel(jour, demain, maintenant) {
     if (premiere) suite = `${avant ? "Aujourd'hui" : 'Demain'} : ${premiere.nom} à ${libelleHeure(enHeure(premiere.debut))}`;
     else if (cible.travail_statut === 'inconnu') suite = `${avant ? "Aujourd'hui" : 'Demain'} : planning de travail inconnu`;
     else suite = `${avant ? "Aujourd'hui" : 'Demain'} : rien de prévu`;
-    return { type: 'nuit', libelle: LIBELLES.nuit, depuis: '22:30', jusqu_a: '07:00', suite };
+    return { type: 'nuit', libelle: LIBELLES.nuit, lieu: null, depuis: '22:30', jusqu_a: '07:00', suite };
   } else {
     type = 'libre';
     libelle = LIBELLES.libre;
@@ -390,7 +412,7 @@ export function statutActuel(jour, demain, maintenant) {
     if (prochaine) morceaux.push(`${morceaux.length ? 'puis ' : ''}${morceaux.length ? prochaine.nom : majuscule(prochaine.nom)} à ${libelleHeure(enHeure(prochaine.debut))}`);
     suite = morceaux.length ? morceaux.join(', ') : "Rien d'autre aujourd'hui";
   }
-  return { type, libelle, depuis: enHeure(depuis), jusqu_a: enHeure(Math.min(jusqua, 23 * 60 + 59)), suite };
+  return { type, libelle, lieu: enCours?.lieu ?? null, depuis: enHeure(depuis), jusqu_a: enHeure(Math.min(jusqua, 23 * 60 + 59)), suite };
 }
 
 /** Intervalles `a` privés des intervalles `b` (tous fusionnés). */
