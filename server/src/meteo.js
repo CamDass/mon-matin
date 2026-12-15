@@ -3,7 +3,8 @@
 //   - codePays / nomPays : « France » ou « FR » (noms français d'Intl.DisplayNames)
 //   - lireMeteo          : géocodage, prévisions 3 h et instant présent (PAS One Call)
 //   - composerLignes     : PURE, réponses OpenWeather → paragraphes de la page
-//   - creerMeteo         : page Notion, écriture, planification quotidienne
+//   - resumeAccueil      : PURE, réponses OpenWeather → ligne météo de l'accueil (ville, température, texte court)
+//   - creerMeteo         : page Notion, écriture, planification quotidienne ; relevé en direct pour l'accueil
 // La clé (OPENWEATHER_API_KEY) est dans l'URL « appid= » : aucune URL ni message d'erreur d'origine n'est recopié.
 import { JOURS, MOIS, ajouterJours, iso, jourSemaine } from './dates.js';
 import { ecrireParametre, lireParametre } from './db.js';
@@ -19,6 +20,9 @@ const VERIFICATION_MS = 30_000;
 const DELAI_HTTP_MS = 15_000;
 const BASE = 'https://api.openweathermap.org';
 const SEUIL_PROBABILITE = 0.3;
+const RELEVE_ACCUEIL_MS = 60 * 60_000; // relevé en arrière-plan : toutes les heures
+const CACHE_ACCUEIL_MS = 60_000; // ouverture de la page : nouveau relevé si le dernier a plus d'1 minute
+const PEREMPTION_ACCUEIL_MS = 3 * 60 * 60_000; // en cas de panne, on garde l'ancien relevé 3 h au plus
 const PROFONDEUR_CONTROLE = 4;
 
 const AIDE_PAGE = `Crée dans Notion une page « ${TITRE_PAGE} », connecte-la à l'intégration (••• → Connexions), ou colle son adresse dans les réglages.`;
@@ -70,13 +74,21 @@ async function appelOpenWeather(lire, cle, chemin, parametres) {
   }
 }
 
-/** → { lieu, instant, previsions, decalage } (decalage : secondes entre l'heure de la ville et UTC). */
-export async function lireMeteo({ cle, ville, pays, fetch: lire = globalThis.fetch }) {
+/**
+ * → { lieu, instant, previsions, decalage } (decalage : secondes entre l'heure de la ville et UTC).
+ * `coordonnees` ({ lat, lon }) évite le géocodage quand la position est déjà connue ; `ville` sert alors de nom.
+ */
+export async function lireMeteo({ cle, ville, pays, coordonnees: connues, fetch: lire = globalThis.fetch }) {
   const appel = (chemin, p) => appelOpenWeather(lire, cle, chemin, p);
-  const lieux = await appel('/geo/1.0/direct', { q: `${ville},${pays}`, limit: '1' });
-  const lieu = Array.isArray(lieux) ? lieux[0] : null;
-  if (!lieu || !Number.isFinite(lieu.lat) || !Number.isFinite(lieu.lon) || (lieu.country && lieu.country !== pays)) {
-    throw new Error(`Ville introuvable chez OpenWeather : « ${ville} » (${nomPays(pays)}). Vérifie l'orthographe et le pays.`);
+  let lieu;
+  if (connues) {
+    lieu = { name: ville, lat: connues.lat, lon: connues.lon };
+  } else {
+    const lieux = await appel('/geo/1.0/direct', { q: `${ville},${pays}`, limit: '1' });
+    lieu = Array.isArray(lieux) ? lieux[0] : null;
+    if (!lieu || !Number.isFinite(lieu.lat) || !Number.isFinite(lieu.lon) || (lieu.country && lieu.country !== pays)) {
+      throw new Error(`Ville introuvable chez OpenWeather : « ${ville} » (${nomPays(pays)}). Vérifie l'orthographe et le pays.`);
+    }
   }
   const coordonnees = { lat: String(lieu.lat), lon: String(lieu.lon), units: 'metric', lang: 'fr' };
   const prevision = await appel('/data/2.5/forecast', coordonnees);
@@ -175,6 +187,55 @@ export function composerLignes({ lieu, instant, previsions, decalage }, maintena
   ];
 }
 
+// ------------------------------------------------------------------ Ligne météo de l'accueil
+
+/**
+ * Réponses OpenWeather → { ville, temp_c, ressenti_c, conditions, min_c, max_c, texte, releve_le }.
+ * `texte` : « averses jusqu'à 11 h, 9 °C l'après-midi » (ciel actuel, précipitations à venir, température de l'après-midi).
+ * Seuls les créneaux de la journée de la ville encore à venir comptent.
+ */
+export function resumeAccueil({ lieu, instant, previsions, decalage }, maintenant) {
+  const secondes = Math.floor(maintenant.getTime() / 1000);
+  const aujourdhui = local(secondes, decalage).slice(0, 10);
+  const heure = Number(local(secondes, decalage).slice(11, 13));
+  const reste = previsions.filter((c) => c.dt >= secondes && local(c.dt, decalage).slice(0, 10) === aujourdhui);
+  const heureDe = (c) => Number(local(c.dt, decalage).slice(11, 13));
+
+  const description = instant.weather?.[0]?.description ?? null;
+  const principal = instant.weather?.[0]?.main;
+  const enCours = ['Rain', 'Drizzle', 'Thunderstorm', 'Snow'].includes(principal) || instant.rain?.['1h'] > 0 || instant.snow?.['1h'] > 0;
+
+  // Premières précipitations à venir aujourd'hui et fin de la série de créneaux consécutifs.
+  const mouilles = reste.filter((c) => c.pop >= SEUIL_PROBABILITE || c.rain?.['3h'] > 0 || c.snow?.['3h'] > 0);
+  let fin = mouilles[0];
+  for (const c of mouilles.slice(1)) { if (c.dt - fin.dt <= 3 * 3600) fin = c; else break; }
+  const imminent = mouilles.length > 0 && mouilles[0].dt - secondes <= 3 * 3600;
+
+  let ciel;
+  if (enCours && imminent) ciel = `${description ?? 'précipitations'} jusqu'à ${heureLocale(fin.dt, decalage)}`;
+  else if (mouilles.length) ciel = `${description ? `${description}, ` : ''}${mouilles.some((c) => c.snow?.['3h'] > 0) ? 'neige' : 'pluie'} vers ${heureLocale(mouilles[0].dt, decalage)}`;
+  else ciel = description;
+
+  // Température de l'après-midi, tant qu'il n'est pas 15 h.
+  const apresMidi = heure < 15 ? reste.filter((c) => heureDe(c) >= 12 && heureDe(c) <= 18) : [];
+  const tempsApresMidi = apresMidi.map((c) => c.main?.temp_max ?? c.main?.temp).filter(Number.isFinite);
+
+  const bornes = (f) => reste.map(f).filter(Number.isFinite);
+  const mins = [...bornes((c) => c.main?.temp_min ?? c.main?.temp), instant.main.temp];
+  const maxs = [...bornes((c) => c.main?.temp_max ?? c.main?.temp), instant.main.temp];
+  return {
+    source: 'openweather',
+    ville: lieu.nom,
+    temp_c: Math.round(instant.main.temp) || 0,
+    ressenti_c: Number.isFinite(instant.main.feels_like) ? Math.round(instant.main.feels_like) || 0 : null,
+    conditions: description ? description.charAt(0).toLocaleUpperCase('fr') + description.slice(1) : null,
+    min_c: Math.round(Math.min(...mins)) || 0,
+    max_c: Math.round(Math.max(...maxs)) || 0,
+    texte: [ciel, tempsApresMidi.length ? `${degres(Math.max(...tempsApresMidi))} °C l'après-midi` : null].filter(Boolean).join(', ') || null,
+    releve_le: iso(maintenant),
+  };
+}
+
 // ------------------------------------------------------------------ Page Notion
 
 const titreExact = (page) => titrePage(page).normalize('NFC').trim() === TITRE_PAGE;
@@ -236,6 +297,8 @@ export async function ecrirePage(client, id, lignes) {
 
 export function creerMeteo({ db, config, reglages, app }) {
   const interne = { enCours: null, minuterie: null, arrete: false };
+  // Relevé en direct pour l'accueil : en mémoire seulement, jamais écrit dans Notion ni en base.
+  const direct = { releve: null, enCours: null, minuterie: null };
   const cle = () => config.openWeather?.cle ?? '';
 
   const lireEtat = () => lireParametre(db, 'meteo_notion_etat', null) ?? {};
@@ -343,6 +406,46 @@ export function creerMeteo({ db, config, reglages, app }) {
     return actualiser(maintenant);
   }
 
+  // ---------------------------------------------- Accueil : relevé en direct (toutes les heures et à l'ouverture de la page)
+
+  /** Lieu de l'accueil : ville + pays réglés pour la météo Notion, sinon la ville du bilan (coordonnées déjà connues). */
+  function lieuAccueil() {
+    const { ville, pays } = reglages.meteoNotion();
+    if (ville && pays) return { cle: `${ville},${pays}`, ville, pays };
+    const m = reglages.meteo();
+    return m ? { cle: `${m.lat},${m.lon}`, ville: m.ville || 'Ici', coordonnees: { lat: m.lat, lon: m.lon } } : null;
+  }
+
+  /** Dernier relevé de l'accueil s'il date de moins de `duree` ms (et correspond au lieu réglé), sinon null. */
+  function meteoEnCache(maintenant = new Date(), duree = PEREMPTION_ACCUEIL_MS) {
+    const r = direct.releve;
+    const age = r ? maintenant - r.a : -1;
+    return r && age >= 0 && age < duree && r.cle === lieuAccueil()?.cle ? r.donnees : null;
+  }
+
+  /** Nouveau relevé maintenant (un seul à la fois). En cas d'échec, l'ancien relevé reste (3 h au plus). Ne lève jamais. */
+  async function releverAccueil(maintenant = new Date()) {
+    const lieu = lieuAccueil();
+    if (interne.arrete || !cle() || !lieu) return null;
+    direct.enCours ??= (async () => {
+      try {
+        const meteo = await lireMeteo({
+          cle: cle(), ville: lieu.ville, pays: lieu.pays, coordonnees: lieu.coordonnees, ...(config.fetch ? { fetch: config.fetch } : {}),
+        });
+        direct.releve = { cle: lieu.cle, a: maintenant, donnees: resumeAccueil(meteo, maintenant) };
+      } catch (e) {
+        if (config.journal) console.error(`météo (accueil) : ${String(e.message).split(cle()).join('***')}`);
+      }
+    })().finally(() => { direct.enCours = null; });
+    await direct.enCours;
+    return meteoEnCache(maintenant);
+  }
+
+  /** Ouverture de la page : relevé de moins d'1 minute réutilisé, sinon nouveau relevé. → { … } ou null. */
+  async function meteoAccueil(maintenant = new Date()) {
+    return meteoEnCache(maintenant, CACHE_ACCUEIL_MS) ?? releverAccueil(maintenant);
+  }
+
   function passage() {
     try { verifier(); } catch (e) { if (config.journal) console.error(`météo : ${e.message}`); }
   }
@@ -352,12 +455,17 @@ export function creerMeteo({ db, config, reglages, app }) {
     passage();
     interne.minuterie = setInterval(passage, VERIFICATION_MS);
     interne.minuterie.unref();
+    releverAccueil();
+    direct.minuterie = setInterval(() => releverAccueil(), RELEVE_ACCUEIL_MS);
+    direct.minuterie.unref();
   }
 
   function arreter() {
     interne.arrete = true;
     if (interne.minuterie) clearInterval(interne.minuterie);
     interne.minuterie = null;
+    if (direct.minuterie) clearInterval(direct.minuterie);
+    direct.minuterie = null;
   }
 
   /** Réglages modifiés : le compteur d'essais repart de zéro ; nouvelle adresse = page mémorisée oubliée. */
@@ -380,5 +488,5 @@ export function creerMeteo({ db, config, reglages, app }) {
     };
   }
 
-  return { actualiser, actualiserMaintenant, verifier, demarrer, arreter, reglagesModifies, etatPublic };
+  return { actualiser, actualiserMaintenant, verifier, demarrer, arreter, reglagesModifies, etatPublic, meteoAccueil, meteoEnCache };
 }

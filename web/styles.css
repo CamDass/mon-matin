@@ -544,6 +544,7 @@ details.depliable[open] > summary .fleche { transform: rotate(225deg); margin-bo
 .acc-btn.primaire { background: var(--accent); color: var(--accent-texte); }
 .acc-btn.fantome { background: transparent; border-color: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--accent); }
 
+.acc-meteo-zone { display: contents; }
 .acc-meteo { display: flex; gap: 8px; align-items: center; margin: 0; padding: 0 2px; font-size: 14px; color: var(--discret); }
 .acc-meteo svg { flex: none; color: var(--accent); }
 .acc-meteo b { color: var(--texte); font-weight: 600; }
