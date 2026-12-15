@@ -79,16 +79,14 @@ export function enregistrer(r) {
       };
     }
 
-    // Météo en direct (OpenWeather) si un relevé récent existe, sinon celle du bilan.
-    meteo = ctx.app.meteoNotion.meteoEnCache(maintenant) ?? meteo;
-
     return {
       maintenant: iso(maintenant),
       salutation: salutation(maintenant),
       date_libelle: libelleDate(aujourdhui),
       statut_actuel: statut,
       bilan,
-      meteo: meteoDuJour(db, contenu, aujourdhui),
+      // Relevé en direct (OpenWeather) s'il est récent, sinon la météo du bilan, du relevé du jour ou du texte Notion.
+      meteo: ctx.app.meteoNotion.meteoEnCache(maintenant) ?? meteoDuJour(db, contenu, aujourdhui),
       prochains,
       aujourdhui: jours[0],
       demain: jours[1],
