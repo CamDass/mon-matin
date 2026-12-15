@@ -21,7 +21,7 @@ const DELAI_HTTP_MS = 15_000;
 const BASE = 'https://api.openweathermap.org';
 const SEUIL_PROBABILITE = 0.3;
 const RELEVE_ACCUEIL_MS = 60 * 60_000; // relevé en arrière-plan : toutes les heures
-const CACHE_ACCUEIL_MS = 5 * 60_000; // ouverture de la page : nouveau relevé si le dernier a plus de 5 minutes
+const CACHE_ACCUEIL_MS = 60_000; // ouverture de la page : nouveau relevé si le dernier a plus d'1 minute
 const PEREMPTION_ACCUEIL_MS = 3 * 60 * 60_000; // en cas de panne, on garde l'ancien relevé 3 h au plus
 const PROFONDEUR_CONTROLE = 4;
 
@@ -425,7 +425,7 @@ export function creerMeteo({ db, config, reglages, app }) {
     return meteoEnCache(maintenant);
   }
 
-  /** Ouverture de la page : relevé de moins de 5 minutes réutilisé, sinon nouveau relevé. → { … } ou null. */
+  /** Ouverture de la page : relevé de moins d'1 minute réutilisé, sinon nouveau relevé. → { … } ou null. */
   async function meteoAccueil(maintenant = new Date()) {
     return meteoEnCache(maintenant, CACHE_ACCUEIL_MS) ?? releverAccueil(maintenant);
   }

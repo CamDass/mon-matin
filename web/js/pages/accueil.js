@@ -16,6 +16,9 @@ const TYPES = {
 
 // Note pour l'assistant en cours de frappe : la page se redessine, le texte ne doit pas se perdre.
 let brouillonNote = '';
+// Dernière requête météo envoyée : pas de nouvelle requête avant 1 minute (changement de page, rechargements rapides).
+let dernierReleveMeteo = 0;
+const DELAI_METEO_MS = 60_000;
 
 export async function afficher(ctx) {
   let d = await api.get('/accueil');
@@ -687,15 +690,17 @@ export async function afficher(ctx) {
     } catch {}
   }
 
-  // Météo en direct : relevée à chaque ouverture de la page (le serveur réutilise un relevé de moins de 5 minutes).
+  // Météo en direct : relevée à chaque ouverture de la page (pas de requête si la dernière date de moins d'1 minute ; le serveur réutilise aussi un relevé de moins d'1 minute).
   async function actualiserMeteo() {
+    if (Date.now() - dernierReleveMeteo < DELAI_METEO_MS) return;
+    dernierReleveMeteo = Date.now();
     try {
       const { meteo } = await api.get('/meteo');
       const zone = document.getElementById('acc-meteo-zone');
       if (!meteo || !zone || !ctx.actif()) return;
       d.meteo = meteo;
       remplir(zone, ligneMeteo());
-    } catch {}
+    } catch { dernierReleveMeteo = 0; }
   }
 
   rendre();

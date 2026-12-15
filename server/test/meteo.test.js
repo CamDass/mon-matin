@@ -268,7 +268,7 @@ test('météo accueil : ciel, précipitations à venir, température de l’apr�
   assert.equal(resumeAccueil({ ...PARIS, instant: INSTANT, previsions: [] }, MAINTENANT).texte, 'brume');
 });
 
-test('météo accueil : relevé à l’ouverture de la page, réutilisé 5 minutes, ancien relevé gardé en cas de panne', async () => {
+test('météo accueil : relevé à l’ouverture de la page, réutilisé 1 minute, ancien relevé gardé en cas de panne', async () => {
   const { t, f } = await preparer([racine, bilans]);
   try {
     let r = await t.get(`/api/meteo?maintenant=${enMinutes(0)}`);
@@ -278,10 +278,10 @@ test('météo accueil : relevé à l’ouverture de la page, réutilisé 5 minut
     assert.equal(f.appels.length, 3, 'géocodage, prévisions, instant présent');
     assert.ok(!r.texte.includes(CLE) && !r.texte.includes('appid'));
 
-    await t.get(`/api/meteo?maintenant=${enMinutes(4)}`);
-    assert.equal(f.appels.length, 3, 'moins de 5 minutes : pas de nouvel appel');
-    await t.get(`/api/meteo?maintenant=${enMinutes(6)}`);
-    assert.equal(f.appels.length, 6, 'plus de 5 minutes : nouveau relevé');
+    await t.get(`/api/meteo?maintenant=${enMinutes(0.5)}`);
+    assert.equal(f.appels.length, 3, 'moins d’1 minute : pas de nouvel appel');
+    await t.get(`/api/meteo?maintenant=${enMinutes(2)}`);
+    assert.equal(f.appels.length, 6, 'plus d’1 minute : nouveau relevé');
 
     // L'accueil porte le relevé en direct, sans appel réseau.
     const accueil = (await t.get(`/api/accueil?maintenant=${enMinutes(7)}`)).corps;
